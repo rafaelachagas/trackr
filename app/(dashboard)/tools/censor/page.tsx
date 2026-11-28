@@ -871,6 +871,37 @@ export default function CensorPage() {
     if (v) { pararEm.current = null; v.currentTime = Math.min(Math.max(0, v.currentTime + seg), v.duration || 0) }
   }
 
+  // Duração de um quadro do vídeo. Começa em 1/30 s e é medida de verdade enquanto toca
+  // (menor salto entre dois quadros mostrados).
+  const quadroRef = useRef(1 / 30)
+  useEffect(() => {
+    const v = videoRef.current as (HTMLVideoElement & { requestVideoFrameCallback?: (cb: (n: number, m: { mediaTime: number }) => void) => number; cancelVideoFrameCallback?: (id: number) => void }) | null
+    if (!v?.requestVideoFrameCallback) return
+    quadroRef.current = 1 / 30
+    let ant = -1, id = 0, menor = Infinity
+    const cb = (_: number, m: { mediaTime: number }) => {
+      const d = m.mediaTime - ant
+      if (ant >= 0 && d > 0.008 && d < 0.1 && d < menor) { menor = d; quadroRef.current = d }
+      ant = m.mediaTime
+      id = v.requestVideoFrameCallback!(cb)
+    }
+    id = v.requestVideoFrameCallback(cb)
+    return () => v.cancelVideoFrameCallback?.(id)
+  }, [src])
+  /** Anda n quadros (pausa o vídeo). Cai no meio do quadro pra não errar por arredondamento. */
+  function andarQuadros(n: number) {
+    const v = videoRef.current
+    if (!v) return
+    v.pause(); pararEm.current = null
+    const q = quadroRef.current
+    const atual = Math.round(v.currentTime / q)
+    v.currentTime = Math.min(Math.max(0, (atual + n) * q + q * 0.01), Math.max(0, (v.duration || 0) - q / 2))
+  }
+  function mudarVolume(d: number) {
+    setMudo(false)
+    setVolume((x) => Math.round(Math.min(1, Math.max(0, x + d)) * 100) / 100)
+  }
+
   function trocarVelocidade() {
     const opcoes = [1, 1.25, 1.5, 2, 0.5, 0.75]
     const prox = opcoes[(opcoes.indexOf(velocidade) + 1) % opcoes.length]
@@ -1255,6 +1286,8 @@ export default function CensorPage() {
   const removerRef = useRef(remover); useEffect(() => { removerRef.current = remover })
   const alternarPlayRef = useRef(alternarPlay); useEffect(() => { alternarPlayRef.current = alternarPlay })
   const pularRef = useRef(pular); useEffect(() => { pularRef.current = pular })
+  const andarQuadrosRef = useRef(andarQuadros); useEffect(() => { andarQuadrosRef.current = andarQuadros })
+  const mudarVolumeRef = useRef(mudarVolume); useEffect(() => { mudarVolumeRef.current = mudarVolume })
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const alvo = e.target as HTMLElement
@@ -1267,8 +1300,11 @@ export default function CensorPage() {
       else if ((e.key === 'Delete' || e.key === 'Backspace') && selRef.current.length) { e.preventDefault(); removerRef.current(selRef.current) }
       else if (e.key === 'Escape') { setSel([]); setElTL(null) }
       else if (e.key === ' ' || e.key === 'k') { e.preventDefault(); if (alvo?.closest('button')) alvo.blur(); alternarPlayRef.current() }
-      else if (e.key === 'ArrowLeft') { e.preventDefault(); pularRef.current(e.shiftKey ? -5 : -2) }
-      else if (e.key === 'ArrowRight') { e.preventDefault(); pularRef.current(e.shiftKey ? 5 : 2) }
+      // ← → andam UM quadro (Shift: 1 segundo). ↑ ↓ sobem/descem o volume.
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); if (e.shiftKey) pularRef.current(-1); else andarQuadrosRef.current(-1) }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); if (e.shiftKey) pularRef.current(1); else andarQuadrosRef.current(1) }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); mudarVolumeRef.current(0.1) }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); mudarVolumeRef.current(-0.1) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -1496,12 +1532,12 @@ export default function CensorPage() {
             </div>
 
             <div className="flex items-center gap-1">
-              <BotaoIcone titulo="Voltar 2s (←)" onClick={() => pular(-2)}><RotateCcw className="w-4 h-4" /></BotaoIcone>
+              <BotaoIcone titulo="Voltar 2s (← volta 1 quadro · Shift+← volta 1s)" onClick={() => pular(-2)}><RotateCcw className="w-4 h-4" /></BotaoIcone>
               <button onClick={alternarPlay} title={tocando ? 'Pausar (Espaço)' : 'Tocar (Espaço)'}
                 className="w-10 h-10 rounded-full bg-primary text-white flex items-center justify-center hover:opacity-90 shrink-0">
                 {tocando ? <Pause className="w-4 h-4" fill="currentColor" /> : <Play className="w-4 h-4 ml-0.5" fill="currentColor" />}
               </button>
-              <BotaoIcone titulo="Avançar 2s (→)" onClick={() => pular(2)}><RotateCw className="w-4 h-4" /></BotaoIcone>
+              <BotaoIcone titulo="Avançar 2s (→ avança 1 quadro · Shift+→ avança 1s)" onClick={() => pular(2)}><RotateCw className="w-4 h-4" /></BotaoIcone>
               <p className="text-xs tabular-nums text-foreground ml-1.5 mr-auto whitespace-nowrap">
                 <span ref={tempoRef}>0:00.0</span><span className="text-muted-foreground"> / {fmtTempo(duracao)}</span>
               </p>
@@ -1624,7 +1660,7 @@ export default function CensorPage() {
                   </div>
                 ) : (
                   <p className="text-[11px] text-muted-foreground flex items-center gap-1.5 flex-wrap">
-                    <Keyboard className="w-3.5 h-3.5" /> <Kbd>Espaço</Kbd> toca/pausa · Clique numa palavra · <Kbd>Shift</Kbd> trecho · <Kbd>Ctrl</Kbd> soma · <Kbd>Delete</Kbd> remove · botão direito: opções · <Kbd>Ctrl Z</Kbd> desfaz
+                    <Keyboard className="w-3.5 h-3.5" /> <Kbd>Espaço</Kbd> toca/pausa · <Kbd>← →</Kbd> 1 quadro · <Kbd>↑ ↓</Kbd> volume · Clique numa palavra · <Kbd>Shift</Kbd> trecho · <Kbd>Ctrl</Kbd> soma · <Kbd>Delete</Kbd> remove · botão direito: opções · <Kbd>Ctrl Z</Kbd> desfaz
                   </p>
                 )}
               </div>
