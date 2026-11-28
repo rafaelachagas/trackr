@@ -2925,6 +2925,24 @@ def _fonte_sfx(tipo, dur):
 AFMT = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
 
 
+def _marcas_de_cor(path):
+    """Flags do ffmpeg que copiam as marcas de cor do vídeo original pra saída."""
+    try:
+        r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                            "stream=color_range,color_space,color_transfer,color_primaries",
+                            "-of", "json", path], capture_output=True, timeout=60)
+        st = (json.loads(r.stdout or b"{}").get("streams") or [{}])[0]
+    except Exception:
+        return []
+    out = []
+    for chave, flag in (("color_primaries", "-color_primaries"), ("color_transfer", "-color_trc"),
+                        ("color_space", "-colorspace"), ("color_range", "-color_range")):
+        v = st.get(chave)
+        if v and v != "unknown" and re.match(r"^[\w-]+$", v):
+            out += [flag, v]
+    return out
+
+
 def _dims_exibidas(path, tmp):
     """Largura/altura do quadro como ele aparece (já girado, se for vídeo de celular)."""
     q = os.path.join(tmp, "quadro.png")
@@ -2956,9 +2974,11 @@ def _borrao_girado(a, i, dims, raio_rel, atual, quando, prox):
     alfa = ("255*lte(abs(%s*%.6f+%s*%.6f),%.2f)*lte(abs(%s*%.6f-%s*%.6f),%.2f)"
             % (dx, c, dy, s, rw / 2, dy, c, dx, s, rh / 2))
     return [
-        "[c%d]crop=%d:%d:%d:%d,boxblur=luma_radius=%d:luma_power=2:chroma_radius=%d:chroma_power=2,"
-        "format=yuva420p,geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='%s'[b%d]"
-        % (i, cw, ch, x0, y0, raio, max(1, min(raio // 2, min(cw, ch) // 4 - 1)), alfa, i),
+        # enable: fora do tempo do borrão, boxblur e geq só repassam o quadro
+        # (o geq é caro: rodando o vídeo todo, comia mais da metade da exportação).
+        "[c%d]crop=%d:%d:%d:%d,boxblur=luma_radius=%d:luma_power=2:chroma_radius=%d:chroma_power=2:enable='%s',"
+        "format=yuva420p,geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='%s':enable='%s'[b%d]"
+        % (i, cw, ch, x0, y0, raio, max(1, min(raio // 2, min(cw, ch) // 4 - 1)), quando, alfa, quando, i),
         "%s[b%d]overlay=x=%d:y=%d:enable='%s'%s" % (atual, i, x0, y0, quando, prox),
     ]
 
@@ -3058,7 +3078,9 @@ def _censurar(body):
         areas = [a for a in areas if _quando(a)]
         if areas:
             k = len(areas)
-            partes.append("[0:v]split=%d[base]%s" % (k + 1, "".join("[c%d]" % i for i in range(k))))
+            # Converte pra 8 bits UMA vez (vídeo de iPhone é 10 bits); sem isso cada
+            # overlay convertia por conta própria.
+            partes.append("[0:v]format=yuv420p,split=%d[base]%s" % (k + 1, "".join("[c%d]" % i for i in range(k))))
             atual = "[base]"
             dims = _dims_exibidas(ent, tmp) if any(abs(_num(a.get("rot"))) > 0.05 for a in areas) else None
             for i, a in enumerate(areas):
@@ -3076,8 +3098,8 @@ def _censurar(body):
                 partes.append(
                     "[c%d]crop=w='trunc(iw*%.5f/2)*2':h='trunc(ih*%.5f/2)*2':x='trunc(iw*%.5f/2)*2':y='trunc(ih*%.5f/2)*2',"
                     "boxblur=luma_radius='max(1,min(%s,min(w,h)/2-1))':luma_power=2:"
-                    "chroma_radius='max(1,min(%s/2,min(cw,ch)/2-1))':chroma_power=2[b%d]"
-                    % (i, aw, ah, ax, ay, raio, raio, i))
+                    "chroma_radius='max(1,min(%s/2,min(cw,ch)/2-1))':chroma_power=2:enable='%s'[b%d]"
+                    % (i, aw, ah, ax, ay, raio, raio, _quando(a), i))
                 prox = "[v%d]" % i
                 partes.append("%s[b%d]overlay=x='trunc(W*%.5f/2)*2':y='trunc(H*%.5f/2)*2':enable='%s'%s"
                               % (atual, i, ax, ay, _quando(a), prox))
@@ -3095,7 +3117,10 @@ def _censurar(body):
         elif tem_audio:
             args += ["-map", "0:a:0", "-c:a", "aac", "-b:a", "192k"]
         if mapa_video:
-            args += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-threads", "2"]
+            args += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-threads", "0"]
+            # Mantém a cor do original (HDR do iPhone = HLG/BT.2020). Sem essas
+            # marcas o player lê como vídeo comum e a imagem sai lavada.
+            args += _marcas_de_cor(ent)
         else:
             args += ["-c:v", "copy"]   # sem borrão: imagem intacta, sai em segundos
         saida = os.path.join(tmp, "out.mp4")
