@@ -2992,12 +2992,19 @@ def _censurar(body):
     areas = [a for a in (body.get("areas") or []) if all(k in a for k in ("x", "y", "w", "h"))][:60]
     janelas = [j for j in (body.get("janelas") or []) if len(j) == 2 and _num(j[1]) > _num(j[0])][:2000]
     raio_rel = max(0.001, min(0.2, _num(body.get("raio_rel"), 0.036)))
+    # Só o áudio: pula a imagem inteira (a parte pesada) e devolve um MP3 pra
+    # conferir a censura em segundos.
+    so_audio = bool(body.get("so_audio"))
+    if so_audio:
+        areas = []
 
     tmp = tempfile.mkdtemp(prefix="censura_")
     try:
         ent = os.path.join(tmp, "in" + (os.path.splitext(inp)[1].lower() or ".mp4"))
         _storage_baixar(bucket, inp, ent)
         tem_audio = _tem_audio(ent)
+        if so_audio and not tem_audio:
+            return ({"error": "esse vídeo não tem áudio"}, 400)
 
         args = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", ent]
         partes, n_in = [], 1
@@ -3111,6 +3118,16 @@ def _censurar(body):
             with open(script, "w", encoding="utf-8") as fh:
                 fh.write(";\n".join(partes))
             args += ["-filter_complex_script", script]
+        if so_audio:
+            args += ["-map", mapa_audio or "0:a:0", "-vn", "-c:a", "libmp3lame", "-b:a", "192k"]
+            saida = os.path.join(tmp, "out.mp3")
+            args += [saida]
+            t0 = time.time()
+            r = subprocess.run(args, capture_output=True, timeout=600)
+            if r.returncode != 0 or not os.path.exists(saida):
+                return ({"error": "ffmpeg: " + _erro_ffmpeg(r)}, 500)
+            _storage_subir(bucket, out, saida, content_type="audio/mpeg")
+            return ({"ok": True, "segundos": round(time.time() - t0, 1)}, 200)
         args += ["-map", mapa_video or "0:v:0"]
         if mapa_audio:
             args += ["-map", mapa_audio, "-c:a", "aac", "-b:a", "192k"]
@@ -3147,13 +3164,20 @@ def censor_render():
     jid = uuid.uuid4().hex
     _cjob(jid, status="na_fila")
 
+    def rodar():
+        _cjob(jid, status="rodando")
+        try:
+            return _censurar(body)
+        except Exception as e:
+            return {"error": "falha: %s" % e}, 500
+
     def tarefa():
-        with CENSURA_TRAVA:
-            _cjob(jid, status="rodando")
-            try:
-                payload, status = _censurar(body)
-            except Exception as e:
-                payload, status = {"error": "falha: %s" % e}, 500
+        # Só áudio é leve: não espera na fila atrás de uma exportação de vídeo.
+        if body.get("so_audio"):
+            payload, status = rodar()
+        else:
+            with CENSURA_TRAVA:
+                payload, status = rodar()
         if status == 200:
             _cjob(jid, status="pronto", segundos=payload.get("segundos"))
         else:

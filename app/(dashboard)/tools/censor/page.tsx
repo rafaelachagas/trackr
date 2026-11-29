@@ -186,6 +186,8 @@ export default function CensorPage() {
   const camadaRef = useRef<HTMLDivElement>(null)
   /** Exportação na VPS (ffmpeg): enviando → rodando (consulta o status) → pronto com o link. */
   const [exp, setExp] = useState<{ fase: 'enviando' | 'rodando' | 'pronto' | 'erro'; erro?: string; url?: string; desde: number } | null>(null)
+  // Exportação só do áudio (MP3), separada da do vídeo: as duas podem rodar juntas.
+  const [expAud, setExpAud] = useState<{ fase: 'enviando' | 'rodando' | 'pronto' | 'erro'; erro?: string; url?: string; desde: number } | null>(null)
   const janelasRef = useRef<[number, number][]>([])
 
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -1220,25 +1222,26 @@ export default function CensorPage() {
     setAviso(falhas ? `${falhas} ${falhas === 1 ? 'arquivo não entrou' : 'arquivos não entraram'} — ${motivo}` : `${lista.length} ${lista.length === 1 ? 'efeito salvo' : 'efeitos salvos'} na biblioteca.`)
   }
 
-  async function exportar() {
+  async function exportar(soAudio = false) {
     if (!projId) return
-    setExp({ fase: 'enviando', desde: Date.now() })
+    const setExp_ = soAudio ? setExpAud : setExp
+    setExp_({ fase: 'enviando', desde: Date.now() })
     try {
       const r = await fetch('/api/censura/exportar', {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ projId, segs: segs.map((g) => ({ ini: g.ini, fim: g.fim, ed: g.ed })), areas, borrao, janelas, legendaFora: legendaFora ?? [] }),
+        body: JSON.stringify({ projId, segs: segs.map((g) => ({ ini: g.ini, fim: g.fim, ed: g.ed })), areas, borrao, janelas, legendaFora: legendaFora ?? [], soAudio }),
       }).then((x) => x.json())
       if (!r?.job) throw new Error(r?.error || 'Não consegui começar a exportação.')
-      setExp({ fase: 'rodando', desde: Date.now() })
-      // Vídeo longo leva alguns minutos; consulta a cada 4s.
+      setExp_({ fase: 'rodando', desde: Date.now() })
+      // Vídeo longo leva alguns minutos (áudio, segundos); consulta a cada 4s (áudio, 2s).
       for (;;) {
-        await new Promise((ok) => setTimeout(ok, 4000))
-        const st = await fetch(`/api/censura/exportar?p=${encodeURIComponent(projId)}&job=${encodeURIComponent(r.job)}`, { cache: 'no-store' }).then((x) => x.json()).catch(() => null)
-        if (st?.status === 'pronto' && st.url) { setExp((e) => ({ fase: 'pronto', url: st.url, desde: e?.desde ?? Date.now() })); return }
+        await new Promise((ok) => setTimeout(ok, soAudio ? 2000 : 4000))
+        const st = await fetch(`/api/censura/exportar?p=${encodeURIComponent(projId)}&job=${encodeURIComponent(r.job)}${soAudio ? '&audio=1' : ''}`, { cache: 'no-store' }).then((x) => x.json()).catch(() => null)
+        if (st?.status === 'pronto' && st.url) { setExp_((e) => ({ fase: 'pronto', url: st.url, desde: e?.desde ?? Date.now() })); return }
         if (st?.status === 'erro' || st?.error) throw new Error(st?.erro || st?.error || 'A exportação falhou.')
       }
     } catch (e) {
-      setExp({ fase: 'erro', erro: e instanceof Error ? e.message : String(e), desde: Date.now() })
+      setExp_({ fase: 'erro', erro: e instanceof Error ? e.message : String(e), desde: Date.now() })
     }
   }
 
@@ -1800,7 +1803,7 @@ export default function CensorPage() {
               <p className="text-[11px] text-muted-foreground leading-relaxed">
                 Gera o vídeo final com o áudio editado ({segs.length} {segs.length === 1 ? 'trecho' : 'trechos'}){areas.length ? ' e a legenda borrada' : ''}.
               </p>
-              <button onClick={exportar} disabled={!projId || exp?.fase === 'enviando' || exp?.fase === 'rodando'}
+              <button onClick={() => exportar()} disabled={!projId || exp?.fase === 'enviando' || exp?.fase === 'rodando'}
                 className="w-full h-9 rounded-lg text-xs font-bold bg-primary text-white hover:opacity-90 inline-flex items-center justify-center gap-1.5 disabled:opacity-50">
                 {exp?.fase === 'enviando' || exp?.fase === 'rodando'
                   ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Gerando o vídeo…</>
@@ -1813,6 +1816,24 @@ export default function CensorPage() {
                 </a>
               )}
               {exp?.fase === 'erro' && <p className="text-[11px] text-rose-300 leading-relaxed">{exp.erro}</p>}
+
+              {/* Só o áudio: confere a censura em segundos, sem esperar o vídeo. */}
+              <button onClick={() => exportar(true)} disabled={!projId || expAud?.fase === 'enviando' || expAud?.fase === 'rodando'}
+                className="w-full h-9 rounded-lg text-xs font-bold border border-border text-foreground hover:bg-muted inline-flex items-center justify-center gap-1.5 disabled:opacity-50">
+                {expAud?.fase === 'enviando' || expAud?.fase === 'rodando'
+                  ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Gerando o áudio…</>
+                  : <><Volume2 className="w-3.5 h-3.5" /> Baixar só o áudio (rápido)</>}
+              </button>
+              {expAud?.fase === 'rodando' && <p className="text-[11px] text-muted-foreground">Fica pronto em segundos.</p>}
+              {expAud?.fase === 'pronto' && expAud.url && (
+                <div className="space-y-1.5">
+                  <audio controls src={expAud.url} className="w-full h-9" />
+                  <a href={expAud.url} className="w-full h-8 rounded-lg text-[11px] font-bold bg-emerald-500 text-white hover:opacity-90 inline-flex items-center justify-center gap-1.5">
+                    <Download className="w-3.5 h-3.5" /> Baixar MP3
+                  </a>
+                </div>
+              )}
+              {expAud?.fase === 'erro' && <p className="text-[11px] text-rose-300 leading-relaxed">{expAud.erro}</p>}
             </div>
           </Secao>
 

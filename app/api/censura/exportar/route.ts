@@ -8,13 +8,14 @@ import { TRANSCRITOR_URL, TRANSCRITOR_APIKEY } from '@/lib/transcritor'
 // Exportação do Editor de Censura. O ffmpeg roda na VPS (rota /censor_render
 // em vps-transcritor/app.py): baixa o vídeo do Storage, aplica o áudio de
 // cada trecho e o borrão na legenda queimada, e sobe o resultado de volta.
-// POST {projId, segs, areas, borrao} → {job}
-// GET  ?p=&job=                      → {status, url?, erro?}
+// POST {projId, segs, areas, borrao, soAudio?} → {job}
+// GET  ?p=&job=&audio=1?                      → {status, url?, erro?}
+// soAudio: só o áudio censurado em MP3 (sem refazer a imagem), pra conferir rápido.
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
 
 const EMBUTIDOS = new Set(['bip', 'bip_grave', 'ruido', 'vento', 'radio'])
-const saida = (id: string) => `${RAIZ_CENSURA}/${id}/exportado.mp4`
+const saida = (id: string, audio = false) => `${RAIZ_CENSURA}/${id}/${audio ? 'audio.mp3' : 'exportado.mp4'}`
 
 export async function POST(req: NextRequest) {
   try {
@@ -30,6 +31,7 @@ export async function POST(req: NextRequest) {
       .map((s: Segmento) => ({ ids: [], ini: s.ini, fim: s.fim, ed: s.ed as Edicao }))
     const areas: AreaBorrao[] = (Array.isArray(b.areas) ? b.areas : []).filter(areaValida).slice(0, 60)
     const cfg: ConfigBorrao = { ...BORRAO_PADRAO, ...(b.borrao || {}) }
+    const soAudio = b.soAudio === true
 
     // O ganho e o efeito saem daqui já resolvidos: a VPS não precisa saber de dB.
     const trechos = segs.map((s) => {
@@ -49,7 +51,8 @@ export async function POST(req: NextRequest) {
     const corpo = {
       bucket: BUCKET_CRIATIVOS,
       input_path: meta.video,
-      output_path: saida(id),
+      output_path: saida(id, soAudio),
+      so_audio: soAudio,
       trechos,
       // Cada área leva as próprias janelas: a da legenda segue as palavras
       // censuradas; a de momento, o intervalo que o usuário marcou.
@@ -75,6 +78,7 @@ export async function POST(req: NextRequest) {
 export async function GET(req: NextRequest) {
   const id = req.nextUrl.searchParams.get('p') || ''
   const job = req.nextUrl.searchParams.get('job') || ''
+  const audio = req.nextUrl.searchParams.get('audio') === '1'
   if (!idValido(id) || !job) return NextResponse.json({ error: 'parâmetros inválidos' }, { status: 400 })
   try {
     const r = await fetch(`${TRANSCRITOR_URL}/censor_status?job=${encodeURIComponent(job)}&key=${encodeURIComponent(TRANSCRITOR_APIKEY)}`, { cache: 'no-store', signal: AbortSignal.timeout(20000) })
@@ -83,8 +87,8 @@ export async function GET(req: NextRequest) {
     if (j.status === 'pronto') {
       const meta = await lerJsonStorage<MetaProjeto>(`${RAIZ_CENSURA}/${id}/meta.json`)
       const base = (meta?.nome || 'video').replace(/\.[^.]+$/, '').replace(/[^\w\- ]+/g, '').trim() || 'video'
-      const { data } = await bucket().createSignedUrl(saida(id), 86400, { download: `${base}-censurado.mp4` })
-      if (!data?.signedUrl) return NextResponse.json({ status: 'erro', erro: 'O vídeo foi gerado mas não achei o arquivo.' })
+      const { data } = await bucket().createSignedUrl(saida(id, audio), 86400, { download: `${base}-censurado.${audio ? 'mp3' : 'mp4'}` })
+      if (!data?.signedUrl) return NextResponse.json({ status: 'erro', erro: 'O arquivo foi gerado mas não achei no armazenamento.' })
       return NextResponse.json({ status: 'pronto', url: data.signedUrl })
     }
     if (j.status === 'erro' || j.error) return NextResponse.json({ status: 'erro', erro: j.erro || j.error })
