@@ -1,7 +1,7 @@
 'use client'
 
 import { PointerEvent, ReactNode, RefObject, WheelEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Film, AudioLines, Droplets, ShieldAlert, Trash2, ZoomIn, ZoomOut, Maximize2, Minimize2, Captions, MoveHorizontal } from 'lucide-react'
+import { Film, AudioLines, Droplets, ShieldAlert, Trash2, ZoomIn, ZoomOut, Maximize2, Minimize2, Captions, MoveHorizontal, MousePointer2, Scissors } from 'lucide-react'
 import type { AreaBorrao } from '@/lib/censura-borrao'
 import type { Segmento } from '@/lib/censura'
 import { fmtTempo } from '@/lib/censura'
@@ -27,6 +27,8 @@ interface Props {
   onSelecionar: (e: ElementoTL | null) => void
   onSeek: (t: number) => void
   onMudarMomento: (i: number, ini: number, fim: number) => void
+  /** Lâmina: corta o borrão i em dois no tempo t. */
+  onCortar: (i: number, t: number) => void
   onApagar: (e: ElementoTL) => void
   onAbrirBorrao: (i: number) => void
   onAbrirCensura: (s: Segmento) => void
@@ -58,6 +60,9 @@ export function LinhaDoTempo(p: Props) {
   const [arrasto, setArrasto] = useState<{ i: number; ini: number; fim: number } | null>(null)
   // Tempo digitado no relógio (igual ao Premiere): clica, digita e Enter.
   const [digitando, setDigitando] = useState<string | null>(null)
+  // Ferramenta ativa, como no Premiere: V = seleção, C = lâmina (corta o borrão onde clicar).
+  const [lamina, setLamina] = useState(false)
+  const [laminaT, setLaminaT] = useState<number | null>(null)
   const aj = useRef<{ i: number; modo: 'm' | 'ini' | 'fim'; x0: number; ini0: number; fim0: number; mexeu: boolean } | null>(null)
   const raspando = useRef(false)
 
@@ -120,6 +125,42 @@ export function LinhaDoTempo(p: Props) {
       if (x < el.scrollLeft || x > el.scrollLeft + el.clientWidth - LARG_ROTULO - 40) el.scrollLeft = Math.max(0, x - 60)
     }
   }
+
+  // Lâmina gruda na agulha quando passa perto dela (6px), igual ao Premiere.
+  function tempoLamina(clientX: number) {
+    const t = tempoDoPonteiro(clientX)
+    const ag = videoRef.current?.currentTime ?? -1
+    return Math.abs(t - ag) * pxSeg <= 6 ? ag : t
+  }
+  const MIN_PEDACO = 0.05
+  function cortar(i: number, t: number) {
+    const a = p.areas[i]
+    if (!a || !ehMomento(a) || t <= a.ini! + MIN_PEDACO || t >= a.fim! - MIN_PEDACO) return false
+    p.onCortar(i, +t.toFixed(3))
+    return true
+  }
+  // Ctrl+K: corta na agulha o borrão selecionado (ou todos que ela atravessa).
+  const cortarNaAgulha = useRef(() => {})
+  cortarNaAgulha.current = () => {
+    const t = videoRef.current?.currentTime ?? 0
+    const s = p.selecionado
+    if (s?.tipo === 'borrao' && cortar(s.i, t)) return
+    // De trás pra frente: cada corte acrescenta um borrão no fim da lista.
+    for (let i = p.areas.length - 1; i >= 0; i--) cortar(i, t)
+  }
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      const alvo = e.target as HTMLElement
+      if (alvo?.closest('input, textarea, select, [contenteditable=true]')) return
+      const k = e.key.toLowerCase()
+      if ((e.ctrlKey || e.metaKey) && k === 'k') { e.preventDefault(); cortarNaAgulha.current() }
+      else if (e.ctrlKey || e.metaKey || e.altKey) return
+      else if (k === 'c') setLamina(true)
+      else if (k === 'v' || k === 'escape') setLamina(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   function tempoDoPonteiro(clientX: number) {
     const el = rolagemRef.current
@@ -200,6 +241,7 @@ export function LinhaDoTempo(p: Props) {
     const a = p.areas[i]
     if (!a || !ehMomento(a)) return
     e.preventDefault(); e.stopPropagation()
+    if (lamina) { if (e.button === 0) cortar(i, tempoLamina(e.clientX)); return }
     rolagemRef.current?.setPointerCapture(e.pointerId)
     videoRef.current?.pause()
     aj.current = { i, modo, x0: tempoDoPonteiro(e.clientX), ini0: a.ini!, fim0: a.fim!, mexeu: false }
@@ -207,6 +249,7 @@ export function LinhaDoTempo(p: Props) {
     p.onSelecionar({ tipo: 'borrao', i })
   }
   function trilhaMove(e: PointerEvent<HTMLDivElement>) {
+    if (lamina) setLaminaT(tempoLamina(e.clientX))
     const a = aj.current
     if (!a) { raspaMove(e); return }
     const dt = tempoDoPonteiro(e.clientX) - a.x0
@@ -266,6 +309,12 @@ export function LinhaDoTempo(p: Props) {
     <div className="h-full flex flex-col bg-[#141519] border border-border rounded-2xl overflow-hidden select-none">
       {/* Cabeçalho: tempo, apagar o selecionado e zoom */}
       <div className="flex items-center gap-2 px-3 h-9 border-b border-black/50 bg-[#1b1d22] shrink-0">
+        <div className="flex items-center gap-0.5 mr-1">
+          <button onClick={() => setLamina(false)} title="Seleção (V): mover e esticar os borrões"
+            className={`w-7 h-7 rounded-md flex items-center justify-center ${!lamina ? 'bg-sky-500 text-white' : 'text-white/70 hover:bg-white/10'}`}><MousePointer2 className="w-3.5 h-3.5" /></button>
+          <button onClick={() => setLamina(true)} title="Cortar (C): clique num borrão pra dividir em dois · Ctrl+K corta na agulha"
+            className={`w-7 h-7 rounded-md flex items-center justify-center ${lamina ? 'bg-sky-500 text-white' : 'text-white/70 hover:bg-white/10'}`}><Scissors className="w-3.5 h-3.5" /></button>
+        </div>
         {digitando != null ? (
           <input autoFocus value={digitando} onChange={(e) => setDigitando(e.target.value)}
             onFocus={(e) => e.target.select()}
@@ -302,7 +351,7 @@ export function LinhaDoTempo(p: Props) {
       </div>
 
       <div ref={rolagemRef} className="flex-1 min-h-0 overflow-auto relative" onWheel={naRoda}
-        onPointerMove={trilhaMove} onPointerUp={trilhaUp} onPointerCancel={trilhaUp}>
+        onPointerMove={trilhaMove} onPointerUp={trilhaUp} onPointerCancel={trilhaUp} onPointerLeave={() => setLaminaT(null)}>
         <div className="relative" style={{ width: largura + LARG_ROTULO, minWidth: '100%' }}>
           {/* Régua */}
           <div className="sticky top-0 z-30 flex h-7 bg-[#1b1d22] border-b border-black/50">
@@ -330,13 +379,18 @@ export function LinhaDoTempo(p: Props) {
                 return (
                   <div key={i} onPointerDown={(e) => blocoDown(e, i, 'm')} onDoubleClick={() => p.onAbrirBorrao(i)}
                     title={`Borrão ${fmtTempo(ini)} → ${fmtTempo(fim)} · duplo clique ajusta a área no vídeo`}
-                    className={`absolute rounded-[4px] bg-cyan-500/85 border cursor-grab active:cursor-grabbing overflow-hidden ${ativo ? 'border-white ring-2 ring-white/70 z-10' : 'border-cyan-200/60'}`}
+                    className={`absolute rounded-[4px] bg-cyan-500/85 border overflow-hidden ${lamina ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'} ${ativo ? 'border-white ring-2 ring-white/70 z-10' : 'border-cyan-200/60'}`}
                     style={nCamadas > 1
                       ? { left: xDe(ini), width: Math.max(8, xDe(fim - ini)), top: 4 + (camadaDe.get(i) ?? 0) * ALT_CAMADA, height: ALT_CAMADA - 4 }
                       : { left: xDe(ini), width: Math.max(8, xDe(fim - ini)), top: 6, bottom: 6 }}>
                     <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[10px] font-bold text-white/95 whitespace-nowrap pointer-events-none">Borrão {momentos.findIndex((m) => m.i === i) + 1}</span>
-                    <div onPointerDown={(e) => blocoDown(e, i, 'ini')} className="absolute inset-y-0 left-0 w-2 cursor-ew-resize bg-white/40 hover:bg-white/80" />
-                    <div onPointerDown={(e) => blocoDown(e, i, 'fim')} className="absolute inset-y-0 right-0 w-2 cursor-ew-resize bg-white/40 hover:bg-white/80" />
+                    {!lamina && <>
+                      <div onPointerDown={(e) => blocoDown(e, i, 'ini')} className="absolute inset-y-0 left-0 w-2 cursor-ew-resize bg-white/40 hover:bg-white/80" />
+                      <div onPointerDown={(e) => blocoDown(e, i, 'fim')} className="absolute inset-y-0 right-0 w-2 cursor-ew-resize bg-white/40 hover:bg-white/80" />
+                    </>}
+                    {lamina && laminaT != null && laminaT > ini && laminaT < fim && (
+                      <div className="absolute inset-y-0 w-0.5 bg-rose-400 pointer-events-none" style={{ left: xDe(laminaT - ini) - 1 }} />
+                    )}
                   </div>
                 )
               })}

@@ -3005,7 +3005,7 @@ def _censurar(body):
     if not inp or not out:
         return ({"error": "input_path/output_path ausente"}, 400)
     trechos = [t for t in (body.get("trechos") or []) if _num(t.get("fim")) > _num(t.get("ini"))][:2000]
-    areas = [a for a in (body.get("areas") or []) if all(k in a for k in ("x", "y", "w", "h"))][:60]
+    areas = [a for a in (body.get("areas") or []) if all(k in a for k in ("x", "y", "w", "h"))][:200]
     janelas = [j for j in (body.get("janelas") or []) if len(j) == 2 and _num(j[1]) > _num(j[0])][:2000]
     raio_rel = max(0.001, min(0.2, _num(body.get("raio_rel"), 0.036)))
     # Só o áudio: pula a imagem inteira (a parte pesada) e devolve um MP3 pra

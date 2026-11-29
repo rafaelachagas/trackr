@@ -646,6 +646,16 @@ export default function CensorPage() {
   function mudarMomentoTL(i: number, ini: number, fim: number) {
     mudar((t) => ({ ...t, areas: (t.areas ?? []).map((a, j) => (j === i && ehMomento(a) ? { ...a, ini, fim } : a)) }))
   }
+  // Lâmina da linha do tempo: o pedaço da esquerda fica no lugar, o da direita
+  // vira um borrão novo (mesma área no vídeo) no fim da lista.
+  function cortarMomentoTL(i: number, t: number) {
+    mudar((st) => {
+      const lista = st.areas ?? []
+      const a = lista[i]
+      if (!a || !ehMomento(a) || t <= a.ini! || t >= a.fim!) return st
+      return { ...st, areas: [...lista.map((x, j) => (j === i ? { ...x, fim: t } : x)), { ...a, ini: t }] }
+    })
+  }
   function abrirBorrao(i: number) {
     const a = areas[i]
     const v = videoRef.current
@@ -1302,6 +1312,7 @@ export default function CensorPage() {
       else if ((e.key === 'Delete' || e.key === 'Backspace') && elTLRef.current) { e.preventDefault(); apagarElementoRef.current(elTLRef.current) }
       else if ((e.key === 'Delete' || e.key === 'Backspace') && selRef.current.length) { e.preventDefault(); removerRef.current(selRef.current) }
       else if (e.key === 'Escape') { setSel([]); setElTL(null) }
+      else if (mod) return   // Ctrl+K etc. ficam com a linha do tempo
       else if (e.key === ' ' || e.key === 'k') { e.preventDefault(); if (alvo?.closest('button')) alvo.blur(); alternarPlayRef.current() }
       // ← → andam UM quadro (Shift: 1 segundo). ↑ ↓ sobem/descem o volume.
       else if (e.key === 'ArrowLeft') { e.preventDefault(); if (e.shiftKey) pularRef.current(-1); else andarQuadrosRef.current(-1) }
@@ -2030,7 +2041,7 @@ export default function CensorPage() {
               palavras={palavrasTL} segs={segs} rotuloSeg={rotuloSeg}
               janelasLegenda={areasLegenda ? janelas : []} areas={areas}
               selecionado={elTL} onSelecionar={setElTL} onSeek={seek}
-              onMudarMomento={mudarMomentoTL} onApagar={apagarElemento} onAbrirBorrao={abrirBorrao}
+              onMudarMomento={mudarMomentoTL} onCortar={cortarMomentoTL} onApagar={apagarElemento} onAbrirBorrao={abrirBorrao}
               onAbrirCensura={(sg) => selecionar(sg.ids, true)}
               onAbrirLegenda={() => { videoRef.current?.pause(); setMarcandoArea(true); setModoMomento(false) }}
               onSoltarLegenda={soltarLegenda}
