@@ -56,6 +56,8 @@ export function LinhaDoTempo(p: Props) {
   /** 1 = vídeo inteiro cabe na tela; maior = mais perto. */
   const [zoom, setZoom] = useState(1)
   const [arrasto, setArrasto] = useState<{ i: number; ini: number; fim: number } | null>(null)
+  // Tempo digitado no relógio (igual ao Premiere): clica, digita e Enter.
+  const [digitando, setDigitando] = useState<string | null>(null)
   const aj = useRef<{ i: number; modo: 'm' | 'ini' | 'fim'; x0: number; ini0: number; fim0: number; mexeu: boolean } | null>(null)
   const raspando = useRef(false)
 
@@ -92,6 +94,32 @@ export function LinhaDoTempo(p: Props) {
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
   }, [videoRef, pxSeg])
+
+  // Aceita "4.7", "0:04.7", "1:02", "1:02:30" (h:mm:ss) e relativo "+1.5" / "-2".
+  function lerTempo(txt: string): number | null {
+    const t = txt.trim().replace(',', '.')
+    if (!t) return null
+    const rel = /^[+-]/.test(t) ? (t[0] === '-' ? -1 : 1) : 0
+    const partes = (rel ? t.slice(1) : t).split(':')
+    if (partes.length > 3 || partes.some((x) => !/^\d*\.?\d*$/.test(x) || x === '' || x === '.')) return null
+    const seg = partes.reduce((acc, x) => acc * 60 + parseFloat(x), 0)
+    const atual = videoRef.current?.currentTime ?? 0
+    const alvo = rel ? atual + rel * seg : seg
+    return Math.min(duracao, Math.max(0, alvo))
+  }
+  function confirmarTempo() {
+    const t = digitando != null ? lerTempo(digitando) : null
+    setDigitando(null)
+    if (t == null) return
+    videoRef.current?.pause()
+    p.onSeek(t)
+    // Garante que a cabeça fique à vista depois do pulo.
+    const el = rolagemRef.current
+    if (el) {
+      const x = t * pxSeg
+      if (x < el.scrollLeft || x > el.scrollLeft + el.clientWidth - LARG_ROTULO - 40) el.scrollLeft = Math.max(0, x - 60)
+    }
+  }
 
   function tempoDoPonteiro(clientX: number) {
     const el = rolagemRef.current
@@ -188,8 +216,8 @@ export function LinhaDoTempo(p: Props) {
     if (a.modo === 'm') { const d = Math.min(Math.max(dt, -a.ini0), duracao - a.fim0); ini += d; fim += d }
     else if (a.modo === 'ini') ini = Math.min(a.fim0 - 0.1, Math.max(0, a.ini0 + dt))
     else fim = Math.max(a.ini0 + 0.1, Math.min(duracao, a.fim0 + dt))
+    // A agulha fica onde está: mexer no bloco não pode tirar você do ponto que estava olhando.
     setArrasto({ i: a.i, ini, fim })
-    p.onSeek(a.modo === 'fim' ? fim : ini)
   }
   function trilhaUp() {
     raspaUp()
@@ -198,7 +226,7 @@ export function LinhaDoTempo(p: Props) {
     const fimArr = arrasto
     setArrasto(null)
     if (!a) return
-    if (!a.mexeu) { p.onSeek((a.ini0 + a.fim0) / 2); return }
+    if (!a.mexeu) return
     if (fimArr) p.onMudarMomento(a.i, +fimArr.ini.toFixed(2), +fimArr.fim.toFixed(2))
   }
 
@@ -238,7 +266,17 @@ export function LinhaDoTempo(p: Props) {
     <div className="h-full flex flex-col bg-[#141519] border border-border rounded-2xl overflow-hidden select-none">
       {/* Cabeçalho: tempo, apagar o selecionado e zoom */}
       <div className="flex items-center gap-2 px-3 h-9 border-b border-black/50 bg-[#1b1d22] shrink-0">
-        <span ref={tempoRef} className="text-[13px] font-bold tabular-nums text-sky-400 w-16">0:00.0</span>
+        {digitando != null ? (
+          <input autoFocus value={digitando} onChange={(e) => setDigitando(e.target.value)}
+            onFocus={(e) => e.target.select()}
+            onKeyDown={(e) => { if (e.key === 'Enter') confirmarTempo(); else if (e.key === 'Escape') setDigitando(null) }}
+            onBlur={confirmarTempo}
+            className="w-20 h-6 px-1 rounded bg-black/40 border border-sky-500 text-[13px] font-bold tabular-nums text-sky-300 outline-none" />
+        ) : (
+          <span ref={tempoRef} onClick={() => { videoRef.current?.pause(); setDigitando(fmtTempo(videoRef.current?.currentTime ?? 0)) }}
+            title="Clique e digite um tempo (ex.: 1:04.5, 64.5 ou +2) e Enter"
+            className="text-[13px] font-bold tabular-nums text-sky-400 w-16 cursor-text hover:underline decoration-dotted underline-offset-4">0:00.0</span>
+        )}
         <span className="text-[11px] text-white/40 tabular-nums">/ {fmtTempo(duracao)}</span>
         <span className="w-px h-4 bg-white/10 mx-1" />
         <button disabled={!sel} onClick={() => sel && p.onApagar(sel)} title="Apagar o elemento selecionado (Delete)"
