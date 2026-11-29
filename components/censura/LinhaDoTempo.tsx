@@ -1,7 +1,7 @@
 'use client'
 
 import { PointerEvent, ReactNode, RefObject, WheelEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Film, AudioLines, Droplets, ShieldAlert, Trash2, ZoomIn, ZoomOut, Maximize2, Minimize2, Captions, MoveHorizontal, MousePointer2, Scissors } from 'lucide-react'
+import { Film, AudioLines, Droplets, ShieldAlert, Trash2, ZoomIn, ZoomOut, Maximize2, Minimize2, Captions, MoveHorizontal, MousePointer2, Scissors, Copy, ClipboardPaste } from 'lucide-react'
 import type { AreaBorrao } from '@/lib/censura-borrao'
 import type { Segmento } from '@/lib/censura'
 import { fmtTempo } from '@/lib/censura'
@@ -29,6 +29,8 @@ interface Props {
   onMudarMomento: (i: number, ini: number, fim: number) => void
   /** Lâmina: corta o borrão i em dois no tempo t. */
   onCortar: (i: number, t: number) => void
+  /** Cola um borrão (cópia de outro, já no tempo novo). */
+  onColar: (a: AreaBorrao) => void
   onApagar: (e: ElementoTL) => void
   onAbrirBorrao: (i: number) => void
   onAbrirCensura: (s: Segmento) => void
@@ -63,6 +65,11 @@ export function LinhaDoTempo(p: Props) {
   // Ferramenta ativa, como no Premiere: V = seleção, C = lâmina (corta o borrão onde clicar).
   const [lamina, setLamina] = useState(false)
   const [laminaT, setLaminaT] = useState<number | null>(null)
+  // Copiar/colar borrão (Ctrl+C / Ctrl+V ou botão direito). Fica na memória da página.
+  const [copiado, setCopiado] = useState<AreaBorrao | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; t: number; i: number | null } | null>(null)
+  const selRef = useRef(p.selecionado)
+  selRef.current = p.selecionado
   const aj = useRef<{ i: number; modo: 'm' | 'ini' | 'fim'; x0: number; ini0: number; fim0: number; mexeu: boolean } | null>(null)
   const raspando = useRef(false)
 
@@ -139,6 +146,22 @@ export function LinhaDoTempo(p: Props) {
     p.onCortar(i, +t.toFixed(3))
     return true
   }
+  function copiar(i: number) {
+    const a = p.areas[i]
+    if (a && ehMomento(a)) setCopiado({ ...a })
+  }
+  // Cola com o início no tempo t (a agulha, ou onde clicou com o botão direito).
+  function colar(t: number) {
+    const c = copiado
+    if (!c || !ehMomento(c)) return
+    const dur = c.fim! - c.ini!
+    const ini = Math.max(0, Math.min(t, duracao - Math.min(dur, duracao)))
+    p.onColar({ ...c, ini: +ini.toFixed(3), fim: +Math.min(duracao, ini + dur).toFixed(3) })
+    p.onSelecionar({ tipo: 'borrao', i: p.areas.length })
+  }
+  const copiarColar = useRef({ copiar, colar })
+  copiarColar.current = { copiar, colar }
+
   // Ctrl+K: corta na agulha o borrão selecionado (ou todos que ela atravessa).
   const cortarNaAgulha = useRef(() => {})
   cortarNaAgulha.current = () => {
@@ -154,9 +177,17 @@ export function LinhaDoTempo(p: Props) {
       if (alvo?.closest('input, textarea, select, [contenteditable=true]')) return
       const k = e.key.toLowerCase()
       if ((e.ctrlKey || e.metaKey) && k === 'k') { e.preventDefault(); cortarNaAgulha.current() }
+      else if ((e.ctrlKey || e.metaKey) && k === 'c') {
+        // Só pega o Ctrl+C se tem borrão selecionado e nenhum texto marcado na página.
+        const s = selRef.current
+        if (s?.tipo === 'borrao' && !window.getSelection()?.toString()) { e.preventDefault(); copiarColar.current.copiar(s.i) }
+      }
+      else if ((e.ctrlKey || e.metaKey) && k === 'v') {
+        e.preventDefault(); copiarColar.current.colar(videoRef.current?.currentTime ?? 0)
+      }
       else if (e.ctrlKey || e.metaKey || e.altKey) return
       else if (k === 'c') setLamina(true)
-      else if (k === 'v' || k === 'escape') setLamina(false)
+      else if (k === 'v' || k === 'escape') { setLamina(false); setMenu(null) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -241,6 +272,7 @@ export function LinhaDoTempo(p: Props) {
     const a = p.areas[i]
     if (!a || !ehMomento(a)) return
     e.preventDefault(); e.stopPropagation()
+    if (e.button === 2) return   // botão direito abre o menu (onContextMenu)
     if (lamina) { if (e.button === 0) cortar(i, tempoLamina(e.clientX)); return }
     rolagemRef.current?.setPointerCapture(e.pointerId)
     videoRef.current?.pause()
@@ -367,7 +399,8 @@ export function LinhaDoTempo(p: Props) {
           </div>
 
           {/* Trilhas: o fundo vazio também raspa a cabeça */}
-          <div onPointerDown={raspaDown}>
+          <div onPointerDown={(e) => { if (e.button === 0) raspaDown(e) }}
+            onContextMenu={(e) => { e.preventDefault(); if (copiado) setMenu({ x: e.clientX, y: e.clientY, t: tempoDoPonteiro(e.clientX), i: null }) }}>
             {trilha(nCamadas > 1 ? `Borrões (${nCamadas})` : 'Borrões', <Droplets className="w-3 h-3" />, 'bg-cyan-600', Math.max(42, nCamadas * ALT_CAMADA + 6), <>
               {Array.from({ length: nCamadas - 1 }, (_, k) => (
                 <div key={`l${k}`} className="absolute inset-x-0 border-t border-white/[0.04] pointer-events-none" style={{ top: 3 + (k + 1) * ALT_CAMADA }} />
@@ -378,6 +411,7 @@ export function LinhaDoTempo(p: Props) {
                 const ativo = sel?.tipo === 'borrao' && sel.i === i
                 return (
                   <div key={i} onPointerDown={(e) => blocoDown(e, i, 'm')} onDoubleClick={() => p.onAbrirBorrao(i)}
+                    onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); p.onSelecionar({ tipo: 'borrao', i }); setMenu({ x: e.clientX, y: e.clientY, t: tempoDoPonteiro(e.clientX), i }) }}
                     title={`Borrão ${fmtTempo(ini)} → ${fmtTempo(fim)} · duplo clique ajusta a área no vídeo`}
                     className={`absolute rounded-[4px] bg-cyan-500/85 border overflow-hidden ${lamina ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'} ${ativo ? 'border-white ring-2 ring-white/70 z-10' : 'border-cyan-200/60'}`}
                     style={nCamadas > 1
@@ -445,6 +479,41 @@ export function LinhaDoTempo(p: Props) {
           </div>
         </div>
       </div>
+
+      {/* Menu do botão direito */}
+      {menu && (
+        <div className="fixed inset-0 z-[100]" onPointerDown={() => setMenu(null)} onContextMenu={(e) => { e.preventDefault(); setMenu(null) }}>
+          <div className="absolute min-w-[190px] py-1 rounded-lg bg-[#22252b] border border-white/10 shadow-xl text-[12px] text-white/90"
+            style={{ left: Math.min(menu.x, window.innerWidth - 200), top: Math.min(menu.y, window.innerHeight - 140) }}
+            onPointerDown={(e) => e.stopPropagation()}>
+            {menu.i != null && (
+              <button className="w-full px-3 py-1.5 text-left hover:bg-sky-500/80 inline-flex items-center gap-2"
+                onClick={() => { copiar(menu.i!); setMenu(null) }}>
+                <Copy className="w-3.5 h-3.5" /> Copiar <span className="ml-auto text-white/40">Ctrl+C</span>
+              </button>
+            )}
+            <button disabled={!copiado} className="w-full px-3 py-1.5 text-left hover:bg-sky-500/80 inline-flex items-center gap-2 disabled:opacity-40 disabled:hover:bg-transparent"
+              onClick={() => { colar(menu.t); setMenu(null) }}>
+              <ClipboardPaste className="w-3.5 h-3.5" /> Colar aqui ({fmtTempo(menu.t)})
+            </button>
+            <button disabled={!copiado} className="w-full px-3 py-1.5 text-left hover:bg-sky-500/80 inline-flex items-center gap-2 disabled:opacity-40 disabled:hover:bg-transparent"
+              onClick={() => { colar(videoRef.current?.currentTime ?? 0); setMenu(null) }}>
+              <ClipboardPaste className="w-3.5 h-3.5" /> Colar na agulha <span className="ml-auto text-white/40">Ctrl+V</span>
+            </button>
+            {menu.i != null && <>
+              <div className="my-1 border-t border-white/10" />
+              <button className="w-full px-3 py-1.5 text-left hover:bg-sky-500/80 inline-flex items-center gap-2"
+                onClick={() => { cortar(menu.i!, menu.t); setMenu(null) }}>
+                <Scissors className="w-3.5 h-3.5" /> Cortar aqui
+              </button>
+              <button className="w-full px-3 py-1.5 text-left hover:bg-rose-500/80 inline-flex items-center gap-2"
+                onClick={() => { p.onApagar({ tipo: 'borrao', i: menu.i! }); setMenu(null) }}>
+                <Trash2 className="w-3.5 h-3.5" /> Apagar <span className="ml-auto text-white/40">Delete</span>
+              </button>
+            </>}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

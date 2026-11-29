@@ -656,6 +656,9 @@ export default function CensorPage() {
       return { ...st, areas: [...lista.map((x, j) => (j === i ? { ...x, fim: t } : x)), { ...a, ini: t }] }
     })
   }
+  function colarMomentoTL(a: AreaBorrao) {
+    mudar((st) => ({ ...st, areas: [...(st.areas ?? []), a] }))
+  }
   function abrirBorrao(i: number) {
     const a = areas[i]
     const v = videoRef.current
@@ -2041,7 +2044,7 @@ export default function CensorPage() {
               palavras={palavrasTL} segs={segs} rotuloSeg={rotuloSeg}
               janelasLegenda={areasLegenda ? janelas : []} areas={areas}
               selecionado={elTL} onSelecionar={setElTL} onSeek={seek}
-              onMudarMomento={mudarMomentoTL} onCortar={cortarMomentoTL} onApagar={apagarElemento} onAbrirBorrao={abrirBorrao}
+              onMudarMomento={mudarMomentoTL} onCortar={cortarMomentoTL} onColar={colarMomentoTL} onApagar={apagarElemento} onAbrirBorrao={abrirBorrao}
               onAbrirCensura={(sg) => selecionar(sg.ids, true)}
               onAbrirLegenda={() => { videoRef.current?.pause(); setMarcandoArea(true); setModoMomento(false) }}
               onSoltarLegenda={soltarLegenda}
