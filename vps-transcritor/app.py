@@ -2943,16 +2943,32 @@ def _marcas_de_cor(path):
     return out
 
 
+# HDR (iPhone grava em HLG): converte pra cor normal (SDR BT.709) já na
+# exportação. Só marcar o arquivo como HDR não bastava: player do Windows,
+# WhatsApp e afins mostravam a imagem lavada. No teste custou ~1% de tempo.
+TONEMAP_SDR = ("zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable,"
+               "zscale=t=bt709:m=bt709:r=tv,format=yuv420p")
+SDR_FLAGS = ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv"]
+
+
+def _eh_hdr(marcas):
+    return any(v in ("arib-std-b67", "smpte2084") for v in marcas)
+
+
 def _dims_exibidas(path, tmp):
     """Largura/altura do quadro como ele aparece (já girado, se for vídeo de celular)."""
+    # Não usa o _ffprobe: num PNG a duração vem "N/A", ele caía no padrão
+    # 720x1280 e os borrões girados saíam menores e deslocados num vídeo 1080p.
     q = os.path.join(tmp, "quadro.png")
-    try:
-        subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", path,
-                        "-frames:v", "1", q], capture_output=True, timeout=60)
-        w, h, _ = _ffprobe(q)
-        return (w, h)
-    except Exception:
-        return _ffprobe(path)[:2]
+    subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", path,
+                    "-frames:v", "1", q], capture_output=True, timeout=60)
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0",
+                        "-show_entries", "stream=width,height", "-of", "csv=p=0", q],
+                       capture_output=True, timeout=60)
+    w, h = [int(x) for x in r.stdout.decode(errors="ignore").strip().split(",")[:2]]
+    if w < 16 or h < 16:
+        raise RuntimeError("não consegui ler o tamanho do vídeo")
+    return (w, h)
 
 
 def _borrao_girado(a, i, dims, raio_rel, atual, quando, prox):
@@ -3087,7 +3103,9 @@ def _censurar(body):
             k = len(areas)
             # Converte pra 8 bits UMA vez (vídeo de iPhone é 10 bits); sem isso cada
             # overlay convertia por conta própria.
-            partes.append("[0:v]format=yuv420p,split=%d[base]%s" % (k + 1, "".join("[c%d]" % i for i in range(k))))
+            marcas = _marcas_de_cor(ent)
+            hdr = _eh_hdr(marcas)
+            partes.append("[0:v]%s,split=%d[base]%s" % (TONEMAP_SDR if hdr else "format=yuv420p", k + 1, "".join("[c%d]" % i for i in range(k))))
             atual = "[base]"
             dims = _dims_exibidas(ent, tmp) if any(abs(_num(a.get("rot"))) > 0.05 for a in areas) else None
             for i, a in enumerate(areas):
@@ -3135,9 +3153,8 @@ def _censurar(body):
             args += ["-map", "0:a:0", "-c:a", "aac", "-b:a", "192k"]
         if mapa_video:
             args += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-threads", "0"]
-            # Mantém a cor do original (HDR do iPhone = HLG/BT.2020). Sem essas
-            # marcas o player lê como vídeo comum e a imagem sai lavada.
-            args += _marcas_de_cor(ent)
+            # HDR já saiu convertido pra SDR no filtro; o resto mantém as marcas do original.
+            args += SDR_FLAGS if hdr else marcas
         else:
             args += ["-c:v", "copy"]   # sem borrão: imagem intacta, sai em segundos
         saida = os.path.join(tmp, "out.mp4")
