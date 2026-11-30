@@ -30,7 +30,9 @@ interface Props {
   /** Lâmina: corta o borrão i em dois no tempo t. */
   onCortar: (i: number, t: number) => void
   /** Cola um borrão (cópia de outro, já no tempo novo). */
-  onColar: (a: AreaBorrao) => void
+  onColar: (a: AreaBorrao[]) => void
+  /** Apaga vários borrões de uma vez (um Ctrl+Z desfaz tudo). */
+  onApagarVarios: (is: number[]) => void
   onApagar: (e: ElementoTL) => void
   onAbrirBorrao: (i: number) => void
   onAbrirCensura: (s: Segmento) => void
@@ -66,7 +68,15 @@ export function LinhaDoTempo(p: Props) {
   const [lamina, setLamina] = useState(false)
   const [laminaT, setLaminaT] = useState<number | null>(null)
   // Copiar/colar borrão (Ctrl+C / Ctrl+V ou botão direito). Fica na memória da página.
-  const [copiado, setCopiado] = useState<AreaBorrao | null>(null)
+  const [copiado, setCopiado] = useState<AreaBorrao[] | null>(null)
+  // Seleção de vários borrões (Ctrl/Shift+clique, laço arrastando no vazio, Ctrl+A).
+  // Com 2+ marcados a seleção simples da página fica vazia; quem manda é esta lista.
+  const [varios, setVarios] = useState<number[]>([])
+  const variosRef = useRef(varios)
+  variosRef.current = varios
+  const [laco, setLaco] = useState<{ t0: number; t1: number; y0: number; y1: number; topo: number } | null>(null)
+  const lacoRef = useRef(laco)
+  lacoRef.current = laco
   const [menu, setMenu] = useState<{ x: number; y: number; t: number; i: number | null } | null>(null)
   const selRef = useRef(p.selecionado)
   selRef.current = p.selecionado
@@ -146,21 +156,51 @@ export function LinhaDoTempo(p: Props) {
     p.onCortar(i, +t.toFixed(3))
     return true
   }
-  function copiar(i: number) {
-    const a = p.areas[i]
-    if (a && ehMomento(a)) setCopiado({ ...a })
+  // Índices marcados agora: a lista de vários ou o borrão selecionado sozinho.
+  function marcados(): number[] {
+    if (variosRef.current.length) return variosRef.current
+    const s = selRef.current
+    return s?.tipo === 'borrao' ? [s.i] : []
   }
-  // Cola com o início no tempo t (a agulha, ou onde clicou com o botão direito).
+  function selecionarVarios(is: number[]) {
+    const u = [...new Set(is)].filter((i) => p.areas[i] && ehMomento(p.areas[i]))
+    if (u.length === 1) { setVarios([]); p.onSelecionar({ tipo: 'borrao', i: u[0] }) }
+    else { setVarios(u); p.onSelecionar(null) }
+  }
+  function copiar(is: number[]) {
+    const l = is.map((i) => p.areas[i]).filter((a): a is AreaBorrao => !!a && ehMomento(a)).map((a) => ({ ...a }))
+    if (l.length) setCopiado(l)
+  }
+  // Cola com o início do primeiro no tempo t (a agulha, ou onde clicou com o
+  // botão direito); os outros mantêm a distância entre si.
   function colar(t: number) {
     const c = copiado
-    if (!c || !ehMomento(c)) return
-    const dur = c.fim! - c.ini!
-    const ini = Math.max(0, Math.min(t, duracao - Math.min(dur, duracao)))
-    p.onColar({ ...c, ini: +ini.toFixed(3), fim: +Math.min(duracao, ini + dur).toFixed(3) })
-    p.onSelecionar({ tipo: 'borrao', i: p.areas.length })
+    if (!c?.length) return
+    const ini0 = Math.min(...c.map((a) => a.ini!))
+    const fimMax = Math.max(...c.map((a) => a.fim!))
+    const base = Math.max(0, Math.min(t, duracao - Math.min(fimMax - ini0, duracao)))
+    const novos = c.map((a) => ({
+      ...a,
+      ini: +Math.min(duracao, base + (a.ini! - ini0)).toFixed(3),
+      fim: +Math.min(duracao, base + (a.fim! - ini0)).toFixed(3),
+    })).filter((a) => a.fim - a.ini > 0.01)
+    if (!novos.length) return
+    const n0 = p.areas.length
+    p.onColar(novos)
+    // Os colados ficam selecionados (entram no fim da lista).
+    const is = novos.map((_, k) => n0 + k)
+    if (is.length === 1) { setVarios([]); p.onSelecionar({ tipo: 'borrao', i: is[0] }) }
+    else { setVarios(is); p.onSelecionar(null) }
   }
-  const copiarColar = useRef({ copiar, colar })
-  copiarColar.current = { copiar, colar }
+  function apagarMarcados() {
+    const is = variosRef.current
+    if (is.length < 2) return false
+    p.onApagarVarios(is)
+    setVarios([])
+    return true
+  }
+  const copiarColar = useRef({ copiar, colar, marcados, apagarMarcados, selecionarVarios })
+  copiarColar.current = { copiar, colar, marcados, apagarMarcados, selecionarVarios }
 
   // Ctrl+K: corta na agulha o borrão selecionado (ou todos que ela atravessa).
   const cortarNaAgulha = useRef(() => {})
@@ -179,15 +219,20 @@ export function LinhaDoTempo(p: Props) {
       if ((e.ctrlKey || e.metaKey) && k === 'k') { e.preventDefault(); cortarNaAgulha.current() }
       else if ((e.ctrlKey || e.metaKey) && k === 'c') {
         // Só pega o Ctrl+C se tem borrão selecionado e nenhum texto marcado na página.
-        const s = selRef.current
-        if (s?.tipo === 'borrao' && !window.getSelection()?.toString()) { e.preventDefault(); copiarColar.current.copiar(s.i) }
+        const is = copiarColar.current.marcados()
+        if (is.length && !window.getSelection()?.toString()) { e.preventDefault(); copiarColar.current.copiar(is) }
       }
+      else if ((e.ctrlKey || e.metaKey) && k === 'a' && (variosRef.current.length || selRef.current?.tipo === 'borrao')) {
+        // Ctrl+A com um borrão já selecionado: marca todos os borrões.
+        e.preventDefault(); copiarColar.current.selecionarVarios(p.areas.map((_, i) => i))
+      }
+      else if ((k === 'delete' || k === 'backspace') && copiarColar.current.apagarMarcados()) { e.preventDefault(); e.stopImmediatePropagation() }
       else if ((e.ctrlKey || e.metaKey) && k === 'v') {
         e.preventDefault(); copiarColar.current.colar(videoRef.current?.currentTime ?? 0)
       }
       else if (e.ctrlKey || e.metaKey || e.altKey) return
       else if (k === 'c') setLamina(true)
-      else if (k === 'v' || k === 'escape') { setLamina(false); setMenu(null) }
+      else if (k === 'v' || k === 'escape') { setLamina(false); setMenu(null); if (k === 'escape') setVarios([]) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -274,14 +319,22 @@ export function LinhaDoTempo(p: Props) {
     e.preventDefault(); e.stopPropagation()
     if (e.button === 2) return   // botão direito abre o menu (onContextMenu)
     if (lamina) { if (e.button === 0) cortar(i, tempoLamina(e.clientX)); return }
+    if (e.ctrlKey || e.metaKey || e.shiftKey) {
+      // Soma/tira este borrão da seleção, sem arrastar.
+      const atual = marcados()
+      selecionarVarios(atual.includes(i) ? atual.filter((x) => x !== i) : [...atual, i])
+      return
+    }
+    if (!varios.includes(i)) setVarios([])
     rolagemRef.current?.setPointerCapture(e.pointerId)
     videoRef.current?.pause()
     aj.current = { i, modo, x0: tempoDoPonteiro(e.clientX), ini0: a.ini!, fim0: a.fim!, mexeu: false }
     setArrasto({ i, ini: a.ini!, fim: a.fim! })
-    p.onSelecionar({ tipo: 'borrao', i })
+    if (!varios.includes(i)) p.onSelecionar({ tipo: 'borrao', i })
   }
   function trilhaMove(e: PointerEvent<HTMLDivElement>) {
     if (lamina) setLaminaT(tempoLamina(e.clientX))
+    if (lacoRef.current) { const l = lacoRef.current; setLaco({ ...l, t1: tempoDoPonteiro(e.clientX), y1: e.clientY - l.topo }); return }
     const a = aj.current
     if (!a) { raspaMove(e); return }
     const dt = tempoDoPonteiro(e.clientX) - a.x0
@@ -296,6 +349,24 @@ export function LinhaDoTempo(p: Props) {
   }
   function trilhaUp() {
     raspaUp()
+    const l = lacoRef.current
+    if (l) {
+      setLaco(null)
+      if (Math.abs(l.t1 - l.t0) * pxSeg < 4 && Math.abs(l.y1 - l.y0) < 4) {
+        // Foi só um clique no vazio: comporta como antes (leva a agulha e limpa a seleção).
+        setVarios([]); p.onSelecionar(null); p.onSeek(l.t0); return
+      }
+      const ta = Math.min(l.t0, l.t1), tb = Math.max(l.t0, l.t1)
+      const ya = Math.min(l.y0, l.y1), yb = Math.max(l.y0, l.y1)
+      const pegos = momentos.filter(({ a, i }) => {
+        if (a.fim! <= ta || a.ini! >= tb) return false
+        if (nCamadas <= 1) return true
+        const top = 4 + (camadaDe.get(i) ?? 0) * ALT_CAMADA
+        return top < yb && top + ALT_CAMADA - 4 > ya
+      }).map(({ i }) => i)
+      selecionarVarios(pegos)
+      return
+    }
     const a = aj.current
     aj.current = null
     const fimArr = arrasto
@@ -402,16 +473,30 @@ export function LinhaDoTempo(p: Props) {
           <div onPointerDown={(e) => { if (e.button === 0) raspaDown(e) }}
             onContextMenu={(e) => { e.preventDefault(); if (copiado) setMenu({ x: e.clientX, y: e.clientY, t: tempoDoPonteiro(e.clientX), i: null }) }}>
             {trilha(nCamadas > 1 ? `Borrões (${nCamadas})` : 'Borrões', <Droplets className="w-3 h-3" />, 'bg-cyan-600', Math.max(42, nCamadas * ALT_CAMADA + 6), <>
+              {/* Fundo da trilha: arrastar aqui desenha o laço que marca vários borrões. */}
+              <div className="absolute inset-0" onPointerDown={(e) => {
+                if (e.button !== 0 || lamina) return
+                e.stopPropagation()
+                rolagemRef.current?.setPointerCapture(e.pointerId)
+                videoRef.current?.pause()
+                const topo = e.currentTarget.getBoundingClientRect().top
+                const t = tempoDoPonteiro(e.clientX), y = e.clientY - topo
+                setLaco({ t0: t, t1: t, y0: y, y1: y, topo })
+              }} />
+              {laco && (
+                <div className="absolute z-20 border border-sky-300 bg-sky-400/15 pointer-events-none"
+                  style={{ left: xDe(Math.min(laco.t0, laco.t1)), width: xDe(Math.abs(laco.t1 - laco.t0)), top: Math.min(laco.y0, laco.y1), height: Math.abs(laco.y1 - laco.y0) }} />
+              )}
               {Array.from({ length: nCamadas - 1 }, (_, k) => (
                 <div key={`l${k}`} className="absolute inset-x-0 border-t border-white/[0.04] pointer-events-none" style={{ top: 3 + (k + 1) * ALT_CAMADA }} />
               ))}
               {momentos.map(({ a, i }) => {
                 const ini = arrasto?.i === i ? arrasto.ini : a.ini!
                 const fim = arrasto?.i === i ? arrasto.fim : a.fim!
-                const ativo = sel?.tipo === 'borrao' && sel.i === i
+                const ativo = varios.includes(i) || (sel?.tipo === 'borrao' && sel.i === i)
                 return (
                   <div key={i} onPointerDown={(e) => blocoDown(e, i, 'm')} onDoubleClick={() => p.onAbrirBorrao(i)}
-                    onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); p.onSelecionar({ tipo: 'borrao', i }); setMenu({ x: e.clientX, y: e.clientY, t: tempoDoPonteiro(e.clientX), i }) }}
+                    onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); if (!varios.includes(i)) { setVarios([]); p.onSelecionar({ tipo: 'borrao', i }) } setMenu({ x: e.clientX, y: e.clientY, t: tempoDoPonteiro(e.clientX), i }) }}
                     title={`Borrão ${fmtTempo(ini)} → ${fmtTempo(fim)} · duplo clique ajusta a área no vídeo`}
                     className={`absolute rounded-[4px] bg-cyan-500/85 border overflow-hidden ${lamina ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'} ${ativo ? 'border-white ring-2 ring-white/70 z-10' : 'border-cyan-200/60'}`}
                     style={nCamadas > 1
@@ -488,13 +573,13 @@ export function LinhaDoTempo(p: Props) {
             onPointerDown={(e) => e.stopPropagation()}>
             {menu.i != null && (
               <button className="w-full px-3 py-1.5 text-left hover:bg-sky-500/80 inline-flex items-center gap-2"
-                onClick={() => { copiar(menu.i!); setMenu(null) }}>
-                <Copy className="w-3.5 h-3.5" /> Copiar <span className="ml-auto text-white/40">Ctrl+C</span>
+                onClick={() => { copiar(varios.includes(menu.i!) ? varios : [menu.i!]); setMenu(null) }}>
+                <Copy className="w-3.5 h-3.5" /> {varios.includes(menu.i) ? `Copiar ${varios.length} borrões` : 'Copiar'} <span className="ml-auto text-white/40">Ctrl+C</span>
               </button>
             )}
             <button disabled={!copiado} className="w-full px-3 py-1.5 text-left hover:bg-sky-500/80 inline-flex items-center gap-2 disabled:opacity-40 disabled:hover:bg-transparent"
               onClick={() => { colar(menu.t); setMenu(null) }}>
-              <ClipboardPaste className="w-3.5 h-3.5" /> Colar aqui ({fmtTempo(menu.t)})
+              <ClipboardPaste className="w-3.5 h-3.5" /> Colar{copiado && copiado.length > 1 ? ` ${copiado.length}` : ''} aqui ({fmtTempo(menu.t)})
             </button>
             <button disabled={!copiado} className="w-full px-3 py-1.5 text-left hover:bg-sky-500/80 inline-flex items-center gap-2 disabled:opacity-40 disabled:hover:bg-transparent"
               onClick={() => { colar(videoRef.current?.currentTime ?? 0); setMenu(null) }}>
@@ -507,8 +592,8 @@ export function LinhaDoTempo(p: Props) {
                 <Scissors className="w-3.5 h-3.5" /> Cortar aqui
               </button>
               <button className="w-full px-3 py-1.5 text-left hover:bg-rose-500/80 inline-flex items-center gap-2"
-                onClick={() => { p.onApagar({ tipo: 'borrao', i: menu.i! }); setMenu(null) }}>
-                <Trash2 className="w-3.5 h-3.5" /> Apagar <span className="ml-auto text-white/40">Delete</span>
+                onClick={() => { if (varios.includes(menu.i!)) apagarMarcados(); else p.onApagar({ tipo: 'borrao', i: menu.i! }); setMenu(null) }}>
+                <Trash2 className="w-3.5 h-3.5" /> {varios.includes(menu.i) ? `Apagar ${varios.length} borrões` : 'Apagar'} <span className="ml-auto text-white/40">Delete</span>
               </button>
             </>}
           </div>

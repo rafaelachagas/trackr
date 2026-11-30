@@ -34,7 +34,7 @@ import {
 // Toda mudança passa por mudar(), que guarda o estado anterior pro Ctrl+Z.
 
 const ACEITA = '.mp4,.mov,.webm,.m4v,video/mp4,video/quicktime,video/webm'
-const TETO_MB = 200
+const TETO_MB = 1024
 const CHAVE_FLAGS = 'censura:redflags'
 const CHAVE_PADRAO = 'censura:padrao'
 const CHAVE_DESLIGADAS = 'censura:categorias-desligadas'
@@ -656,8 +656,13 @@ export default function CensorPage() {
       return { ...st, areas: [...lista.map((x, j) => (j === i ? { ...x, fim: t } : x)), { ...a, ini: t }] }
     })
   }
-  function colarMomentoTL(a: AreaBorrao) {
-    mudar((st) => ({ ...st, areas: [...(st.areas ?? []), a] }))
+  function colarMomentoTL(novos: AreaBorrao[]) {
+    mudar((st) => ({ ...st, areas: [...(st.areas ?? []), ...novos] }))
+  }
+  function apagarVariosTL(is: number[]) {
+    const fora = new Set(is)
+    mudar((st) => ({ ...st, areas: (st.areas ?? []).filter((_, j) => !fora.has(j)) }))
+    setElTL(null)
   }
   function abrirBorrao(i: number) {
     const a = areas[i]
@@ -1358,7 +1363,7 @@ export default function CensorPage() {
           className={`w-full rounded-2xl border-2 border-dashed px-6 py-16 text-center transition group ${arrastando ? 'border-primary bg-primary/5' : 'border-border bg-card hover:border-primary/50 hover:bg-primary/[0.03]'}`}>
           <Upload className="w-7 h-7 text-muted-foreground group-hover:text-primary mx-auto mb-3 transition" />
           <p className="text-sm font-semibold text-foreground">Arraste o vídeo aqui ou clique pra escolher</p>
-          <p className="text-xs text-muted-foreground mt-1.5">mp4, mov ou webm · até {TETO_MB}MB</p>
+          <p className="text-xs text-muted-foreground mt-1.5">mp4, mov ou webm · até 1GB</p>
         </button>
         {erro && <p className="text-xs text-rose-300 text-center">{erro}</p>}
 
@@ -2044,7 +2049,7 @@ export default function CensorPage() {
               palavras={palavrasTL} segs={segs} rotuloSeg={rotuloSeg}
               janelasLegenda={areasLegenda ? janelas : []} areas={areas}
               selecionado={elTL} onSelecionar={setElTL} onSeek={seek}
-              onMudarMomento={mudarMomentoTL} onCortar={cortarMomentoTL} onColar={colarMomentoTL} onApagar={apagarElemento} onAbrirBorrao={abrirBorrao}
+              onMudarMomento={mudarMomentoTL} onCortar={cortarMomentoTL} onColar={colarMomentoTL} onApagarVarios={apagarVariosTL} onApagar={apagarElemento} onAbrirBorrao={abrirBorrao}
               onAbrirCensura={(sg) => selecionar(sg.ids, true)}
               onAbrirLegenda={() => { videoRef.current?.pause(); setMarcandoArea(true); setModoMomento(false) }}
               onSoltarLegenda={soltarLegenda}
