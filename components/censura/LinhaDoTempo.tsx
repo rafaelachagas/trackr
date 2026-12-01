@@ -33,6 +33,8 @@ interface Props {
   onColar: (a: AreaBorrao[]) => void
   /** Apaga vários borrões de uma vez (um Ctrl+Z desfaz tudo). */
   onApagarVarios: (is: number[]) => void
+  /** Move vários borrões de uma vez (um Ctrl+Z desfaz tudo). */
+  onMoverVarios: (lista: { i: number; ini: number; fim: number }[]) => void
   onApagar: (e: ElementoTL) => void
   onAbrirBorrao: (i: number) => void
   onAbrirCensura: (s: Segmento) => void
@@ -80,7 +82,9 @@ export function LinhaDoTempo(p: Props) {
   const [menu, setMenu] = useState<{ x: number; y: number; t: number; i: number | null } | null>(null)
   const selRef = useRef(p.selecionado)
   selRef.current = p.selecionado
-  const aj = useRef<{ i: number; modo: 'm' | 'ini' | 'fim'; x0: number; ini0: number; fim0: number; mexeu: boolean } | null>(null)
+  const aj = useRef<{ i: number; modo: 'm' | 'ini' | 'fim'; x0: number; ini0: number; fim0: number; mexeu: boolean; grupo?: number[] } | null>(null)
+  // Arrastando vários juntos: quanto o grupo andou (segundos).
+  const [dGrupo, setDGrupo] = useState<{ is: number[]; d: number } | null>(null)
   const raspando = useRef(false)
 
   useEffect(() => {
@@ -328,8 +332,11 @@ export function LinhaDoTempo(p: Props) {
     if (!varios.includes(i)) setVarios([])
     rolagemRef.current?.setPointerCapture(e.pointerId)
     videoRef.current?.pause()
-    aj.current = { i, modo, x0: tempoDoPonteiro(e.clientX), ini0: a.ini!, fim0: a.fim!, mexeu: false }
-    setArrasto({ i, ini: a.ini!, fim: a.fim! })
+    // Pegou um dos marcados pelo meio: arrasta o grupo todo.
+    const grupo = modo === 'm' && varios.length > 1 && varios.includes(i) ? varios : undefined
+    aj.current = { i, modo, x0: tempoDoPonteiro(e.clientX), ini0: a.ini!, fim0: a.fim!, mexeu: false, grupo }
+    if (grupo) setDGrupo({ is: grupo, d: 0 })
+    else setArrasto({ i, ini: a.ini!, fim: a.fim! })
     if (!varios.includes(i)) p.onSelecionar({ tipo: 'borrao', i })
   }
   function trilhaMove(e: PointerEvent<HTMLDivElement>) {
@@ -340,6 +347,13 @@ export function LinhaDoTempo(p: Props) {
     const dt = tempoDoPonteiro(e.clientX) - a.x0
     if (Math.abs(dt * pxSeg) > 2) a.mexeu = true
     if (!a.mexeu) return
+    if (a.grupo) {
+      // O grupo inteiro anda junto e para na beirada do vídeo (ninguém sai do 0 nem passa do fim).
+      const ls = a.grupo.map((k) => p.areas[k]).filter((x): x is AreaBorrao => !!x && ehMomento(x))
+      const minIni = Math.min(...ls.map((x) => x.ini!)), maxFim = Math.max(...ls.map((x) => x.fim!))
+      setDGrupo({ is: a.grupo, d: Math.min(Math.max(dt, -minIni), duracao - maxFim) })
+      return
+    }
     let ini = a.ini0, fim = a.fim0
     if (a.modo === 'm') { const d = Math.min(Math.max(dt, -a.ini0), duracao - a.fim0); ini += d; fim += d }
     else if (a.modo === 'ini') ini = Math.min(a.fim0 - 0.1, Math.max(0, a.ini0 + dt))
@@ -371,8 +385,21 @@ export function LinhaDoTempo(p: Props) {
     aj.current = null
     const fimArr = arrasto
     setArrasto(null)
+    const g = dGrupo
+    setDGrupo(null)
     if (!a) return
-    if (!a.mexeu) return
+    if (!a.mexeu) {
+      // Clique sem arrastar num dos marcados: fica só ele selecionado.
+      if (a.grupo) { setVarios([]); p.onSelecionar({ tipo: 'borrao', i: a.i }) }
+      return
+    }
+    if (a.grupo && g) {
+      p.onMoverVarios(g.is.flatMap((k) => {
+        const x = p.areas[k]
+        return x && ehMomento(x) ? [{ i: k, ini: +(x.ini! + g.d).toFixed(2), fim: +(x.fim! + g.d).toFixed(2) }] : []
+      }))
+      return
+    }
     if (fimArr) p.onMudarMomento(a.i, +fimArr.ini.toFixed(2), +fimArr.fim.toFixed(2))
   }
 
@@ -491,8 +518,9 @@ export function LinhaDoTempo(p: Props) {
                 <div key={`l${k}`} className="absolute inset-x-0 border-t border-white/[0.04] pointer-events-none" style={{ top: 3 + (k + 1) * ALT_CAMADA }} />
               ))}
               {momentos.map(({ a, i }) => {
-                const ini = arrasto?.i === i ? arrasto.ini : a.ini!
-                const fim = arrasto?.i === i ? arrasto.fim : a.fim!
+                const dg = dGrupo?.is.includes(i) ? dGrupo.d : 0
+                const ini = arrasto?.i === i ? arrasto.ini : a.ini! + dg
+                const fim = arrasto?.i === i ? arrasto.fim : a.fim! + dg
                 const ativo = varios.includes(i) || (sel?.tipo === 'borrao' && sel.i === i)
                 return (
                   <div key={i} onPointerDown={(e) => blocoDown(e, i, 'm')} onDoubleClick={() => p.onAbrirBorrao(i)}
