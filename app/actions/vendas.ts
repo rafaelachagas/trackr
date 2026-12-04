@@ -1,6 +1,6 @@
 'use server'
 
-import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 
 // Busca upsells sem criativo e tenta vincular ao front do mesmo email (janela 48h)
 // Só reprocessa upsells RECENTES (30 dias) — sem isso a lista de órfãos só
@@ -8,9 +8,10 @@ import { supabaseAdmin } from '@/lib/supabase'
 // queries fazia a página Sales levar minutos pra carregar. Upsell antigo que
 // nunca achou o front não vai achar depois — não adianta reprocessar pra sempre.
 export async function reprocessarUpsellsSemCriativo() {
+  const { db } = await bancoDoProjeto()
   const desde = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
 
-  const { data: upsells } = await supabaseAdmin
+  const { data: upsells } = await db
     .from('vendas')
     .select('id, buyer_email, data')
     .eq('tipo', 'upsell')
@@ -25,7 +26,7 @@ export async function reprocessarUpsellsSemCriativo() {
   // de N) e casa em memória pela janela de 48h — mesmo resultado, sem N+1.
   const emails = [...new Set(upsells.map((u) => u.buyer_email).filter(Boolean))]
   const janelaMin = new Date(Math.min(...upsells.map((u) => new Date(u.data).getTime())) - 48 * 60 * 60 * 1000).toISOString()
-  const { data: fronts } = await supabaseAdmin
+  const { data: fronts } = await db
     .from('vendas')
     .select('id, buyer_email, criativo, fase, campanha, sck, vsl, data')
     .eq('tipo', 'front')
@@ -46,7 +47,7 @@ export async function reprocessarUpsellsSemCriativo() {
       (f) => new Date(f.data).getTime() >= janela && new Date(f.data).getTime() <= new Date(upsell.data).getTime()
     )
     if (front?.criativo) {
-      await supabaseAdmin
+      await db
         .from('vendas')
         .update({
           venda_front_id: front.id,
@@ -69,12 +70,13 @@ export async function getVendasStats(
   sck?: string
 ) {
   try {
+    const { db } = await bancoDoProjeto()
     // Vendas REAIS aprovadas (exclui lançamentos manuais). Pagina para somar a
     // receita sem o corte de 1000 linhas do PostgREST.
     let approvedCount = 0
     let totalRevenue = 0
     for (let offset = 0; ; offset += 1000) {
-      let query = supabaseAdmin
+      let query = db
         .from('vendas')
         .select('valor, valor_liquido', { count: 'exact' })
         .eq('status', 'approved')
@@ -114,8 +116,9 @@ export async function getVendas(
   sck?: string
 ) {
   try {
+    const { db } = await bancoDoProjeto()
     // Histórico de transações REAIS da Hotmart (exclui lançamentos manuais).
-    let query = supabaseAdmin
+    let query = db
       .from('vendas')
       .select('*', { count: 'exact' })
       .not('transaction_id', 'like', 'manual_%')

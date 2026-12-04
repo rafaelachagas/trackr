@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 import { VTURB_ANALYTICS_BASE, vturbHeaders } from '@/lib/vturb'
 
 export const dynamic = 'force-dynamic'
@@ -8,7 +8,8 @@ export const maxDuration = 30
 // Testa a conexão com a VTurb Analytics API usando a chave salva.
 // Chama /players/list (valida o token) e, se der, /quota/usage (mostra o limite).
 export async function GET() {
-  const { data: config } = await supabaseAdmin
+  const { db } = await bancoDoProjeto()
+  const { data: config } = await db
     .from('configuracoes').select('valor').eq('chave', 'vturb_api_key').maybeSingle()
   const token = config?.valor?.toString().trim()
   if (!token) return NextResponse.json({ ok: false, error: 'Nenhuma chave VTurb salva.' }, { status: 400 })

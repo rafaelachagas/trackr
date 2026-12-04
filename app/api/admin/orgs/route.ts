@@ -68,6 +68,15 @@ export async function POST(req: NextRequest) {
     max_workspaces: 1,
   })
 
+  // Quem cria (super-admin) já entra como admin do projeto novo, pra ele
+  // aparecer no seletor do topo (multi-projeto estilo Utmify). Pra criar
+  // projeto de CLIENTE sem entrar nele, mande { entrar: false }.
+  if (body.entrar !== false) {
+    await supabaseAdmin.from('organization_members').insert({
+      org_id: org.id, user_id: user.id, role: 'admin', invited_by: user.id,
+    })
+  }
+
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
   const { data: invite } = await supabaseAdmin
     .from('organization_invites')

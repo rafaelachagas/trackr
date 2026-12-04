@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { TRANSCRITOR_URL, TRANSCRITOR_APIKEY } from '@/lib/transcritor'
-import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 
+// Cookie do Instagram do PROJETO ATIVO (mesma chave de app/actions/conteudo.ts).
 async function cookieInstagramSalvo(): Promise<string> {
   try {
-    const { data } = await supabaseAdmin.from('configuracoes').select('valor').eq('chave', 'instagram_sessionid').maybeSingle()
+    const { db } = await bancoDoProjeto()
+    const { data } = await db.from('configuracoes').select('valor').eq('chave', 'instagram_sessionid').maybeSingle()
     return (data?.valor || '').toString().trim()
   } catch { return '' }
 }

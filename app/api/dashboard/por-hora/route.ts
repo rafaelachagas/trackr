@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
+import type { DbDaOrg } from '@/lib/org-db'
 import { resolverFatoresGasto } from '@/lib/meta-fatores'
 import { subDays, format } from 'date-fns'
 import { toZonedTime } from 'date-fns-tz'
@@ -30,10 +31,10 @@ export interface HoraPonto {
 // desde/ate são ISO (UTC) das bordas do dia em SP — senão a janela "hoje" usa
 // meia-noite UTC (= 21h de ontem em SP) e vendas de ontem à noite vazam pros
 // baldes 21/22/23h, aparecendo como "dado do futuro" no dia corrente.
-async function fetchAllVendas(desde: string, ate: string) {
+async function fetchAllVendas(db: DbDaOrg, desde: string, ate: string) {
   const todas: { criativo: string | null; valor: number; valor_liquido: number | null; data: string }[] = []
   for (let off = 0; ; off += 1000) {
-    const { data, error } = await supabaseAdmin
+    const { data, error } = await db
       .from('vendas')
       .select('criativo, valor, valor_liquido, data')
       .eq('status', 'approved')
@@ -80,13 +81,14 @@ async function fetchGastoPorHora(accountId: string, accessToken: string, since: 
 
 export async function GET(request: NextRequest) {
   try {
+    const { db } = await bancoDoProjeto()
     const sp = request.nextUrl.searchParams
     const agora = toZonedTime(new Date(), TIMEZONE)
     const hoje = format(agora, 'yyyy-MM-dd')
     const dInicio = sp.get('d_inicio') ?? format(subDays(agora, 6), 'yyyy-MM-dd')
     const dFim = sp.get('d_fim') ?? hoje
 
-    const { data: configs } = await supabaseAdmin
+    const { data: configs } = await db
       .from('configuracoes')
       .select('chave, valor')
       .in('chave', ['meta_access_token', 'meta_ad_account_ids', 'meta_ad_account_id', 'usd_brl_rate', 'meta_imposto_pct', 'meta_imposto_diario'])
@@ -129,7 +131,7 @@ export async function GET(request: NextRequest) {
     })()
 
     const { desde, ate } = spRangeISO(dInicio, dFim)
-    const [vendas, investimento] = await Promise.all([fetchAllVendas(desde, ate), investPromise])
+    const [vendas, investimento] = await Promise.all([fetchAllVendas(db, desde, ate), investPromise])
 
     // Imposto do período (mesma fonte do card "Imposto total": mapa diário salvo
     // pelo /api/meta/sync). Distribuído por hora proporcional ao investimento, pra

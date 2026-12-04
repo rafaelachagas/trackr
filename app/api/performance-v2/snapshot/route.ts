@@ -5,6 +5,7 @@ import { calcularRoas } from '@/lib/utils'
 import { subDays, format } from 'date-fns'
 import { toZonedTime } from 'date-fns-tz'
 import { AcaoOtimizacao } from '@/types'
+import { dbRafaela } from '@/lib/org-db'
 
 /**
  * SNAPSHOT DIÁRIO — memória protegida do performance-v2.
@@ -41,12 +42,12 @@ async function snapshotDia(dia: string): Promise<{ dia: string; linhas: number; 
   const diaSP = (iso: string) => format(toZonedTime(new Date(iso), TIMEZONE), 'yyyy-MM-dd')
 
   const [{ data: gastos }, { data: vendasRaw }] = await Promise.all([
-    supabaseAdmin
+    dbRafaela
       .from('gastos')
       .select('criativo, campaign_name, ad_name, valor_gasto')
       .not('ad_id', 'is', null)
       .eq('data', dia),
-    supabaseAdmin
+    dbRafaela
       .from('vendas')
       .select('criativo, sck, valor, valor_liquido, data')
       .in('status', STATUS_RECEITA)
@@ -119,7 +120,7 @@ async function snapshotDia(dia: string): Promise<{ dia: string; linhas: number; 
 
   // Não sobrescreve dias já congelados — o snapshot é a fonte da verdade
   // histórica; só preenche o que ainda não existe pra essa data+chave.
-  const { data: existentes } = await supabaseAdmin
+  const { data: existentes } = await dbRafaela
     .from('performance_criativo_snapshot')
     .select('chave')
     .eq('data', dia)
@@ -127,7 +128,7 @@ async function snapshotDia(dia: string): Promise<{ dia: string; linhas: number; 
   const novas = linhas.filter((l) => !chavesExistentes.has(l.chave))
 
   if (novas.length > 0) {
-    const { error } = await supabaseAdmin.from('performance_criativo_snapshot').insert(novas)
+    const { error } = await dbRafaela.from('performance_criativo_snapshot').insert(novas)
     if (error) throw error
   }
 

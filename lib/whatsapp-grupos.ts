@@ -3,6 +3,7 @@
 
 import { supabaseAdmin } from '@/lib/supabase'
 import { EVOLUTION_URL, EVOLUTION_INSTANCE, EVOLUTION_APIKEY } from '@/lib/whatsapp'
+import { dbRafaela } from '@/lib/org-db'
 
 export type GrupoLigado = { jid: string; desde: string; por?: string }
 
@@ -13,7 +14,7 @@ export function fetchTimeout(url: string, opts: RequestInit, ms: number): Promis
 }
 
 export async function gruposLigados(chave: string): Promise<GrupoLigado[]> {
-  const { data } = await supabaseAdmin
+  const { data } = await dbRafaela
     .from('configuracoes').select('valor').eq('chave', chave).maybeSingle()
   try {
     const v = typeof data?.valor === 'string' ? JSON.parse(data.valor) : data?.valor
@@ -27,7 +28,7 @@ async function salvarGrupos(chave: string, grupos: GrupoLigado[]) {
   // configuracoes.org_id é NOT NULL: inserir chave nova sem ele falha calado.
   const { data: org } = await supabaseAdmin
     .from('organizations').select('id').order('created_at', { ascending: true }).limit(1).single()
-  const { error } = await supabaseAdmin.from('configuracoes').upsert(
+  const { error } = await dbRafaela.from('configuracoes').upsert(
     { chave, valor: JSON.stringify({ grupos }), org_id: org?.id, updated_at: new Date().toISOString() },
     { onConflict: 'chave' },
   )

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 import { VTURB_ANALYTICS_BASE, vturbHeaders } from '@/lib/vturb'
 
 export const dynamic = 'force-dynamic'
@@ -7,7 +7,8 @@ export const maxDuration = 30
 
 // Lista os players (VSLs) da conta VTurb pra o usuário escolher no cadastro.
 export async function GET() {
-  const { data: config } = await supabaseAdmin
+  const { db } = await bancoDoProjeto()
+  const { data: config } = await db
     .from('configuracoes').select('valor').eq('chave', 'vturb_api_key').maybeSingle()
   const token = config?.valor?.toString().trim()
   if (!token) return NextResponse.json({ error: 'Nenhuma chave VTurb salva.' }, { status: 400 })

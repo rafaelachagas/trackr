@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 
 export async function GET() {
-  const { data: ultimaSync } = await supabaseAdmin
+  const { db } = await bancoDoProjeto()
+  const { data: ultimaSync } = await db
     .from('configuracoes')
     .select('valor')
     .eq('chave', 'meta_ultima_sync')

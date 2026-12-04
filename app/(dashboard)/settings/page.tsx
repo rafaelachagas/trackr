@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import { Save, Settings2, Sliders, ShoppingBag, Plus, Trash2, Loader2 } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
+import { orgAtivaNoNavegador } from '@/lib/org-navegador'
 import { AcaoOtimizacao } from '@/types'
 import { getProdutos, addProduto, deleteProduto } from '@/app/actions/produtos'
 import { Sparkles } from 'lucide-react'
@@ -80,7 +81,9 @@ export default function ConfiguracoesPage() {
   async function carregarConfiguracoes() {
     setLoading(true)
     try {
-      const { data: configs } = await supabase.from('configuracoes').select('*')
+      const orgId = await orgAtivaNoNavegador()
+      if (!orgId) return
+      const { data: configs } = await supabase.from('configuracoes').select('*').eq('org_id', orgId)
       if (configs) {
         configs.forEach(c => {
           if (c.chave === 'roas_minimo') setRoasMinimo(c.valor || '2.0')
@@ -99,14 +102,16 @@ export default function ConfiguracoesPage() {
   async function salvarConfiguracoes() {
     setSaving(true)
     try {
+      const orgId = await orgAtivaNoNavegador()
+      if (!orgId) throw new Error('sem projeto ativo')
       const updates = [
         { chave: 'roas_minimo', valor: roasMinimo },
         { chave: 'framework_regras', valor: JSON.stringify(regras) },
       ]
       for (const item of updates) {
         await supabase.from('configuracoes').upsert(
-          { chave: item.chave, valor: item.valor, updated_at: new Date().toISOString() },
-          { onConflict: 'chave' }
+          { chave: item.chave, valor: item.valor, org_id: orgId, updated_at: new Date().toISOString() },
+          { onConflict: 'org_id,chave' }
         )
       }
       alert('Configurações salvas com sucesso!')

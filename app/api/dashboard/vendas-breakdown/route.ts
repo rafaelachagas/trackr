@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 import { toZonedTime } from 'date-fns-tz'
 import { subDays, format } from 'date-fns'
 import { spRangeISO, extrairCriativoCompleto } from '@/lib/utils'
@@ -47,6 +47,7 @@ async function fetchAll<T>(build: (from: number, to: number) => any): Promise<T[
 
 export async function GET(request: NextRequest) {
   try {
+    const { db } = await bancoDoProjeto()
     const sp = request.nextUrl.searchParams
     const agora = toZonedTime(new Date(), TIMEZONE)
     const dInicio = sp.get('d_inicio') ?? format(subDays(agora, 6), 'yyyy-MM-dd')
@@ -60,7 +61,7 @@ export async function GET(request: NextRequest) {
     let aprovadas: Aprovada[]
     try {
       aprovadas = await fetchAll<Aprovada>((from, to) =>
-        supabaseAdmin
+        db
           .from('vendas')
           .select('produto, tipo, criativo, sck, fase, valor, valor_liquido, metodo_pagamento')
           .eq('status', 'approved')
@@ -71,7 +72,7 @@ export async function GET(request: NextRequest) {
     } catch {
       pagamentoDisponivel = false
       aprovadas = await fetchAll<Aprovada>((from, to) =>
-        supabaseAdmin
+        db
           .from('vendas')
           .select('produto, tipo, criativo, sck, fase, valor, valor_liquido')
           .eq('status', 'approved')
@@ -85,7 +86,7 @@ export async function GET(request: NextRequest) {
     let reembolsos: Reemb[]
     try {
       reembolsos = await fetchAll<Reemb>((from, to) =>
-        supabaseAdmin
+        db
           .from('vendas')
           .select('criativo, sck, fase, valor, valor_liquido, data, data_reembolso')
           .in('status', ['refunded', 'chargeback'])
@@ -95,7 +96,7 @@ export async function GET(request: NextRequest) {
       )
     } catch {
       reembolsos = await fetchAll<Reemb>((from, to) =>
-        supabaseAdmin
+        db
           .from('vendas')
           .select('criativo, sck, fase, valor, valor_liquido')
           .in('status', ['refunded', 'chargeback'])
@@ -105,7 +106,7 @@ export async function GET(request: NextRequest) {
       )
     }
 
-    const { data: mapeamentos } = await supabaseAdmin
+    const { data: mapeamentos } = await db
       .from('produtos_mapeamento').select('nome_produto, tipo').eq('ativo', true)
 
     // Líquido com imputação: linhas sem valor_liquido (não reconciliadas via

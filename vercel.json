@@ -12,6 +12,10 @@
     { "path": "/api/whatsapp/saude-cron", "schedule": "2 * * * *" },
     { "path": "/api/censura/meta-cron", "schedule": "*/30 * * * *" },
     { "path": "/api/censura/placar-cron", "schedule": "20 * * * *" },
-    { "path": "/api/censura/revisor-cron", "schedule": "0 12 * * 1" }
+    { "path": "/api/censura/revisor-cron", "schedule": "0 12 * * 1" },
+    { "path": "/api/meta/sync-projetos?dias=3", "schedule": "15 * * * *" },
+    { "path": "/api/meta/sync-projetos?dias=90", "schedule": "30 6 * * *" },
+    { "path": "/api/meta/refresh-token-projetos", "schedule": "10 5 * * *" },
+    { "path": "/api/hotmart/reconciliar-sck-projetos", "schedule": "40 * * * *" }
   ]
 }

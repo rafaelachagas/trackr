@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 import { calcularRoas } from '@/lib/utils'
 import { subDays, addDays, format } from 'date-fns'
 import { toZonedTime } from 'date-fns-tz'
@@ -74,6 +74,7 @@ function detectarFase(campaignName: string | null): FaseCampanha {
 
 export async function GET(request: Request) {
   try {
+    const { db } = await bancoDoProjeto()
     const { searchParams } = new URL(request.url)
     const agora = toZonedTime(new Date(), TIMEZONE)
 
@@ -89,7 +90,7 @@ export async function GET(request: Request) {
     const dInicio = searchParams.get('d_inicio') ?? d7
     const dFim = searchParams.get('d_fim') ?? hoje
 
-    const { data: configs } = await supabaseAdmin
+    const { data: configs } = await db
       .from('configuracoes')
       .select('chave, valor')
       .in('chave', ['roas_minimo', 'framework_regras'])
@@ -108,30 +109,30 @@ export async function GET(request: Request) {
     }
 
     const [{ data: criativosRegistrados }, { data: gastos7d }, { data: gastosPeriodo }, { data: vendas7d }, { data: ultimoLancamento }] = await Promise.all([
-      supabaseAdmin
+      db
         .from('criativos')
         .select('nome, campaign_name, fase, status')
         .order('nome'),
-      supabaseAdmin
+      db
         .from('gastos')
         .select('criativo, campaign_name, ad_name, valor_gasto, data')
         .is('ad_id', null)
         .gte('data', d7)
         .lte('data', amanha),
-      supabaseAdmin
+      db
         .from('gastos')
         .select('criativo, ad_name, campaign_name, valor_gasto')
         .is('ad_id', null)
         .gte('data', dInicio)
         .lte('data', dFim),
-      supabaseAdmin
+      db
         .from('vendas')
         .select('criativo, fase, campanha, valor, data')
         .eq('status', 'approved')
         .like('transaction_id', 'manual_%')
         .gte('data', `${d7}T00:00:00-03:00`)
         .lte('data', `${ontem}T23:59:59.999-03:00`),
-      supabaseAdmin
+      db
         .from('vendas')
         .select('created_at')
         .like('transaction_id', 'manual_%')

@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 
 export async function GET() {
-  const { data: configs } = await supabaseAdmin.from('configuracoes').select('*')
+  const { db } = await bancoDoProjeto()
+  const { data: configs } = await db.from('configuracoes').select('*')
   const token = configs?.find(c => c.chave === 'meta_access_token')?.valor
 
   if (!token) {

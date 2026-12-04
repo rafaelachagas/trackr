@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 import { formatInTimeZone } from 'date-fns-tz'
 import { spRangeISO } from '@/lib/utils'
 
@@ -49,6 +49,7 @@ async function fetchAll<T>(build: (from: number, to: number) => any): Promise<T[
 
 export async function GET(req: NextRequest) {
   try {
+    const { db } = await bancoDoProjeto()
     const sp = req.nextUrl.searchParams
     const funilId = sp.get('funil_id')
     const dInicio = sp.get('d_inicio')
@@ -57,7 +58,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'funil_id, d_inicio e d_fim são obrigatórios' }, { status: 400 })
     }
 
-    const { data: funil, error: errFunil } = await supabaseAdmin.from('funis').select('*').eq('id', funilId).maybeSingle()
+    const { data: funil, error: errFunil } = await db.from('funis').select('*').eq('id', funilId).maybeSingle()
     if (errFunil) {
       const precisaSql = errFunil.code === 'PGRST205'
       return NextResponse.json({ error: precisaSql ? 'Rode o supabase_funil.sql no Supabase.' : errFunil.message, precisaSql }, { status: 400 })
@@ -72,7 +73,7 @@ export async function GET(req: NextRequest) {
     let checkoutsDisponivel = true
     let gastos: GastoRow[]
     const buildGastos = (cols: string) => (from: number, to: number) => {
-      let q = supabaseAdmin.from('gastos').select(cols)
+      let q = db.from('gastos').select(cols)
         .gte('data', dInicio).lte('data', dFim)
         .not('ad_id', 'is', null)
       if (campanhas.length) q = q.in('campaign_name', campanhas)
@@ -90,7 +91,7 @@ export async function GET(req: NextRequest) {
     // dia (o imposto é da conta inteira, não por campanha).
     let impostoPorDia: Record<string, number> = {}
     try {
-      const { data: cfgImp } = await supabaseAdmin
+      const { data: cfgImp } = await db
         .from('configuracoes').select('valor').eq('chave', 'meta_imposto_diario').maybeSingle()
       impostoPorDia = JSON.parse(cfgImp?.valor || '{}')
     } catch {}
@@ -98,7 +99,7 @@ export async function GET(req: NextRequest) {
     if (campanhas.length) {
       gastoTotalPorDia = new Map()
       const todos = await fetchAll<{ data: string; valor_gasto: number }>((from, to) =>
-        supabaseAdmin.from('gastos').select('data, valor_gasto')
+        db.from('gastos').select('data, valor_gasto')
           .gte('data', dInicio).lte('data', dFim).not('ad_id', 'is', null).range(from, to)
       )
       for (const g of todos) gastoTotalPorDia.set(g.data, (gastoTotalPorDia.get(g.data) ?? 0) + (Number(g.valor_gasto) || 0))
@@ -114,7 +115,7 @@ export async function GET(req: NextRequest) {
     const fonte = sp.get('fonte') ?? 'tudo'
     const { desde, ate } = spRangeISO(dInicio, dFim)
     const vendas = await fetchAll<VendaRow>((from, to) => {
-      let q = supabaseAdmin.from('vendas')
+      let q = db.from('vendas')
         .select('produto, valor, valor_liquido, data, status, criativo, metodo_pagamento')
         .in('status', ['approved', 'refunded', 'chargeback', 'expired'])
         .not('transaction_id', 'like', 'manual_%')
@@ -134,7 +135,7 @@ export async function GET(req: NextRequest) {
     let obsDisponivel = true
     const obsPorDia: Record<string, string> = {}
     try {
-      const { data: obs, error } = await supabaseAdmin
+      const { data: obs, error } = await db
         .from('funil_observacoes').select('data, texto')
         .eq('funil_id', funilId).gte('data', dInicio).lte('data', dFim)
       if (error) throw error

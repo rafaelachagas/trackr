@@ -1,6 +1,6 @@
 'use server'
 
-import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 import { chamarLLM, extrairJSON, llmDisponivel } from '@/lib/llm'
 import type { RelatorioConcorrente, CriativoReport } from '@/lib/reportConcorrente'
 
@@ -10,7 +10,8 @@ export async function gerarRelatorioConcorrente(bibliotecaId: string, limite = 8
   try {
     if (!(await llmDisponivel())) return { success: false, error: 'IA não configurada — escolha um modelo e cole a chave em Inteligência → IA.', data: null }
 
-    const { data: bib } = await supabaseAdmin
+    const { db } = await bancoDoProjeto()
+    const { data: bib } = await db
       .from('rastreador_bibliotecas').select('page_id, page_name, nome_custom, nicho, oferta').eq('id', bibliotecaId).maybeSingle()
     if (!bib) return { success: false, error: 'Biblioteca não encontrada.', data: null }
 
@@ -18,7 +19,7 @@ export async function gerarRelatorioConcorrente(bibliotecaId: string, limite = 8
     const slug = (bib.page_name || bib.nome_custom || bib.page_id || 'concorrente').toString().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40)
 
     // Criativos mais escalados: prioriza dias no ar e nº de variações.
-    const { data: hist } = await supabaseAdmin
+    const { data: hist } = await db
       .from('rastreador_criativos_hist')
       .select('ad_archive_id, headline, body, cta_text, media_type, image_url, dias_no_ar, copias, pico_copias, status, angulo, angulo_resumo')
       .eq('biblioteca_id', bibliotecaId)
@@ -35,7 +36,7 @@ export async function gerarRelatorioConcorrente(bibliotecaId: string, limite = 8
     const ids = top.map((t) => t.ad_archive_id)
     const trans: Record<string, string> = {}
     for (let i = 0; i < ids.length; i += 200) {
-      const { data } = await supabaseAdmin
+      const { data } = await db
         .from('rastreador_transcricoes').select('ad_archive_id, texto').in('ad_archive_id', ids.slice(i, i + 200))
       for (const r of data ?? []) if (r.ad_archive_id && r.texto) trans[r.ad_archive_id] = r.texto
     }

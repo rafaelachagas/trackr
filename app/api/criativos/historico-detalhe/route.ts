@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 import { toZonedTime } from 'date-fns-tz'
 import { format } from 'date-fns'
 
@@ -35,16 +35,17 @@ const mesDe = (d: string, ehData: boolean) => ehData ? d.slice(0, 7) : format(to
 // Histórico de UM criativo (pelo código, ex.: ad12) — gasto Meta × receita
 // Hotmart automática (não-manual), acumulado e por mês, todo o período.
 export async function GET(req: NextRequest) {
+  const { db } = await bancoDoProjeto()
   const codigo = (req.nextUrl.searchParams.get('codigo') || '').trim()
   if (!codigo) return NextResponse.json({ error: 'codigo ausente' }, { status: 400 })
 
   const [gastos, vendas] = await Promise.all([
     fetchAll<{ data: string; valor_gasto: number }>((from, to) =>
-      supabaseAdmin.from('gastos').select('data, valor_gasto')
+      db.from('gastos').select('data, valor_gasto')
         .eq('criativo', codigo).not('ad_id', 'is', null).range(from, to)
     ),
     fetchAll<{ data: string; valor: number; valor_liquido: number | null }>((from, to) =>
-      supabaseAdmin.from('vendas').select('data, valor, valor_liquido')
+      db.from('vendas').select('data, valor, valor_liquido')
         .eq('criativo', codigo).eq('status', 'approved')
         .not('transaction_id', 'like', 'manual_%').range(from, to)
     ),

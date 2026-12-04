@@ -4,6 +4,7 @@
 
 import { supabaseAdmin } from '@/lib/supabase'
 import { EVOLUTION_URL, EVOLUTION_INSTANCE, EVOLUTION_APIKEY } from '@/lib/whatsapp'
+import { dbRafaela } from '@/lib/org-db'
 
 function fetchTimeout(url: string, opts: RequestInit, ms: number): Promise<Response> {
   const ctrl = new AbortController()
@@ -35,7 +36,7 @@ export interface DestinosAlerta {
 // Lê os destinatários de alerta salvos em configuracoes (chave 'alertas_whatsapp').
 export async function getDestinosAlerta(): Promise<DestinosAlerta> {
   try {
-    const { data } = await supabaseAdmin
+    const { data } = await dbRafaela
       .from('configuracoes').select('valor').eq('chave', 'alertas_whatsapp').maybeSingle()
     if (!data?.valor) return { numeros: [], ativo: false }
     const v = typeof data.valor === 'string' ? JSON.parse(data.valor) : data.valor

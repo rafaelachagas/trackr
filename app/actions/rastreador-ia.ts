@@ -1,7 +1,6 @@
 'use server'
 
-import { supabaseAdmin } from '@/lib/supabase'
-import { resolveOrgId } from '@/lib/resolve-org'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 import { chamarLLM, extrairJSON, hashTexto, llmDisponivel, modeloSelecionado } from '@/lib/llm'
 import { ANGULOS } from '@/lib/rastreador-intel'
 
@@ -17,8 +16,9 @@ export async function clusterizarBiblioteca(bibliotecaId: string) {
   try {
     if (!(await llmDisponivel())) return { success: false, error: 'IA não configurada — escolha um modelo e cole a chave em Inteligência → IA.', classificados: 0 }
 
+    const { db } = await bancoDoProjeto()
     // Criativos do histórico.
-    const { data: hist } = await supabaseAdmin
+    const { data: hist } = await db
       .from('rastreador_criativos_hist')
       .select('ad_archive_id, headline, body, angulo, transcricao_hash')
       .eq('biblioteca_id', bibliotecaId).limit(500)
@@ -28,7 +28,7 @@ export async function clusterizarBiblioteca(bibliotecaId: string) {
     const ids = hist.map((h) => h.ad_archive_id)
     const trans: Record<string, string> = {}
     for (let i = 0; i < ids.length; i += 200) {
-      const { data } = await supabaseAdmin
+      const { data } = await db
         .from('rastreador_transcricoes').select('ad_archive_id, texto').in('ad_archive_id', ids.slice(i, i + 200))
       for (const r of data ?? []) if (r.ad_archive_id && r.texto) trans[r.ad_archive_id] = r.texto
     }
@@ -62,7 +62,7 @@ export async function clusterizarBiblioteca(bibliotecaId: string) {
         const it = bloco[item.i]
         if (!it) continue
         const angulo = IDS_ANGULO.includes(item.angulo) ? item.angulo : 'indefinido'
-        const { error } = await supabaseAdmin
+        const { error } = await db
           .from('rastreador_criativos_hist')
           .update({ angulo, angulo_resumo: item.resumo?.slice(0, 160) ?? null, transcricao_hash: it.hash })
           .eq('biblioteca_id', bibliotecaId).eq('ad_archive_id', it.id)
@@ -136,11 +136,10 @@ ${fonte.slice(0, 4000)}
     }
 
     // Persiste o histórico da geração.
-    const orgId = await resolveOrgId()
-    if (orgId) {
+    {
+      const { db } = await bancoDoProjeto()
       const modelo = await modeloSelecionado()
-      await supabaseAdmin.from('rastreador_copy_ger').insert({
-        org_id: orgId,
+      await db.from('rastreador_copy_ger').insert({
         biblioteca_id: params.bibliotecaId ?? null,
         ad_archive_id: params.adArchiveId ?? null,
         fonte_texto: fonte.slice(0, 6000),
@@ -158,7 +157,8 @@ ${fonte.slice(0, 4000)}
 
 export async function listarGeracoesCopy(limite = 20) {
   try {
-    const { data, error } = await supabaseAdmin
+    const { db } = await bancoDoProjeto()
+    const { data, error } = await db
       .from('rastreador_copy_ger')
       .select('id, biblioteca_id, ad_archive_id, nicho, oferta, resultado, criado_em')
       .order('criado_em', { ascending: false }).limit(limite)

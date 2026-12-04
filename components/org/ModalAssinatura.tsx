@@ -102,7 +102,7 @@ export default function ModalAssinatura({ activeOrg, onClose }: Props) {
                         {status.label}
                       </span>
                     ) : '—' },
-                    { label: 'Email', value: sub.hotmart_email },
+                    { label: 'E-mail da compra (Hotmart)', value: sub.hotmart_email },
                     { label: 'Data de Compra', value: fmtShort(sub.purchase_date) },
                     { label: 'Recorrência', value: sub.recurrence_count != null ? `${sub.recurrence_count}ª` : '—' },
                     { label: 'Transaction ID', value: sub.transaction_id },

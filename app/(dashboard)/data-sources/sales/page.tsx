@@ -3,7 +3,9 @@
 import { useState, useEffect } from 'react'
 import { RefreshCw, Upload, Target, Plus, ChevronDown, ChevronUp, Eye, EyeOff, CheckCircle2, Save } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
+import { orgAtivaNoNavegador } from '@/lib/org-navegador'
 import { useDashboard } from '@/context/DashboardContext'
+import WebhookHotmartProjeto from '@/components/org/WebhookHotmartProjeto'
 
 const hotmartIcon = (
   <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none">
@@ -35,10 +37,13 @@ export default function VendasPage() {
   async function carregarDados() {
     // Métricas fidedignas (vendas REAIS da Hotmart, sem manuais, sem o teto de
     // 1000 linhas) vêm do servidor. Config e últimas vendas via client mesmo.
+    // Só do projeto ativo; sem projeto, não consulta o banco direto.
+    const orgId = await orgAtivaNoNavegador()
+    const vazio = Promise.resolve({ data: null as any[] | null })
     const [{ data: configs }, resumoRes, { data: vendas }] = await Promise.all([
-      supabase.from('configuracoes').select('*'),
+      orgId ? supabase.from('configuracoes').select('*').eq('org_id', orgId) : vazio,
       fetch('/api/vendas/resumo?dias=30').then(r => r.json()).catch(() => null),
-      supabase.from('vendas').select('*').eq('status', 'approved').not('transaction_id', 'like', 'manual_%').order('data', { ascending: false }).limit(50),
+      !orgId ? vazio : supabase.from('vendas').select('*').eq('org_id', orgId).eq('status', 'approved').not('transaction_id', 'like', 'manual_%').order('data', { ascending: false }).limit(50),
     ])
 
     configs?.forEach(c => {
@@ -58,9 +63,11 @@ export default function VendasPage() {
   async function salvar() {
     setSaving(true)
     try {
+      const orgId = await orgAtivaNoNavegador()
+      if (!orgId) throw new Error('sem projeto ativo')
       await supabase.from('configuracoes').upsert(
-        { chave: 'hotmart_basic', valor: hotmartBasic, updated_at: new Date().toISOString() },
-        { onConflict: 'chave' }
+        { chave: 'hotmart_basic', valor: hotmartBasic, org_id: orgId, updated_at: new Date().toISOString() },
+        { onConflict: 'org_id,chave' }
       )
       alert('Credenciais salvas!')
     } catch {
@@ -159,6 +166,9 @@ export default function VendasPage() {
           <div className="bg-card border border-border rounded-2xl p-6">
             <h2 className="text-base font-bold text-foreground mb-1">Integrações</h2>
             <p className="text-xs text-muted-foreground mb-5">Gerencie suas integrações com gateways de pagamento</p>
+
+            {/* Só aparece em projeto que NÃO é a Rafaela (multi-projeto) */}
+            <WebhookHotmartProjeto />
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="bg-muted/30 border border-border rounded-xl p-5 flex flex-col gap-4">

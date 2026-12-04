@@ -1,6 +1,6 @@
 'use server'
 
-import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 import { toZonedTime } from 'date-fns-tz'
 import { format } from 'date-fns'
 import { classificarTipo } from '@/lib/classificar'
@@ -10,6 +10,7 @@ import { classificarTipo } from '@/lib/classificar'
 // (venda sem criativo, sem gasto de anúncio).
 export async function getDashboardData(product: string, startDate: string, endDate: string, fonte: 'Qualquer' | 'pago' | 'organico' = 'Qualquer') {
   try {
+    const { db } = await bancoDoProjeto()
     // Filtro de fonte aplicado nas queries de venda/reembolso (por criativo) e no
     // gasto (orgânico não tem gasto de anúncio).
     const filtrarFonte = (q: any) => fonte === 'pago' ? q.not('criativo', 'is', null) : fonte === 'organico' ? q.is('criativo', null) : q
@@ -21,7 +22,7 @@ export async function getDashboardData(product: string, startDate: string, endDa
     async function fetchVendasReais() {
       const todas: { valor: number; valor_liquido: number | null; data: string; tipo: string | null; produto: string | null; criativo: string | null }[] = []
       for (let offset = 0; ; offset += 1000) {
-        let q = supabaseAdmin
+        let q = db
           .from('vendas')
           .select('valor, valor_liquido, data, tipo, produto, criativo')
           .eq('status', 'approved')
@@ -56,7 +57,7 @@ export async function getDashboardData(product: string, startDate: string, endDa
       if (fonte === 'organico') return []
       const todas: { valor_gasto: number; data: string; impressions: number | null }[] = []
       for (let offset = 0; ; offset += 1000) {
-        let q = supabaseAdmin.from('gastos').select('valor_gasto, data, impressions').not('ad_id', 'is', null).range(offset, offset + 999)
+        let q = db.from('gastos').select('valor_gasto, data, impressions').not('ad_id', 'is', null).range(offset, offset + 999)
         if (startDate) q = q.gte('data', isoParaDataLocal(startDate))
         if (endDate) q = q.lte('data', isoParaDataLocal(endDate))
         const { data, error } = await q
@@ -73,7 +74,7 @@ export async function getDashboardData(product: string, startDate: string, endDa
     async function fetchReembolsos() {
       const todas: { valor: number; valor_liquido: number | null }[] = []
       for (let offset = 0; ; offset += 1000) {
-        let q = supabaseAdmin
+        let q = db
           .from('vendas')
           .select('valor, valor_liquido')
           .in('status', ['refunded', 'chargeback'])
@@ -96,8 +97,8 @@ export async function getDashboardData(product: string, startDate: string, endDa
       fetchVendasReais(),
       fetchGastos(),
       fetchReembolsos(),
-      supabaseAdmin.from('produtos_mapeamento').select('nome_produto, tipo').eq('ativo', true),
-      supabaseAdmin.from('configuracoes').select('valor').eq('chave', 'meta_imposto_diario').maybeSingle(),
+      db.from('produtos_mapeamento').select('nome_produto, tipo').eq('ativo', true),
+      db.from('configuracoes').select('valor').eq('chave', 'meta_imposto_diario').maybeSingle(),
     ])
 
     // Imposto sobre gastos em anúncios no período: soma do mapa diário
@@ -190,7 +191,8 @@ export async function getDashboardData(product: string, startDate: string, endDa
 }
 
 export async function fetchActiveProducts() {
-  const { data, error } = await supabaseAdmin
+  const { db } = await bancoDoProjeto()
+  const { data, error } = await db
     .from('produtos_mapeamento')
     .select('nome_produto')
     .eq('ativo', true)

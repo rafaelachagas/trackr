@@ -1,0 +1,15 @@
+# O que NÃO sobe pra Vercel no `npx vercel deploy`.
+# backups/ tem chaves e e-mail de comprador — nunca sai do PC.
+# As variáveis de ambiente de produção estão cadastradas na própria Vercel.
+/backups/
+/brand-backup/
+/roteiros-perpetuo/
+/node_modules
+/.next/
+/out/
+/build
+/coverage
+.env*
+.vercel
+*.pem
+*.tsbuildinfo

@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 import { getPeriodoDatas, calcularRoas, calcularAcao } from '@/lib/utils'
 import { PeriodoDashboard, RoasPorCriativo } from '@/types'
 
 export async function GET(request: NextRequest) {
+  const { db } = await bancoDoProjeto()
   const searchParams = request.nextUrl.searchParams
   const periodo = (searchParams.get('periodo') ?? '7d') as PeriodoDashboard
   const dataInicio = searchParams.get('data_inicio') ?? undefined
@@ -12,7 +13,7 @@ export async function GET(request: NextRequest) {
   const { inicio, fim } = getPeriodoDatas(periodo, dataInicio, dataFim)
 
   // Buscar vendas aprovadas com criativo
-  const { data: vendas, error: erroVendas } = await supabaseAdmin
+  const { data: vendas, error: erroVendas } = await db
     .from('vendas')
     .select('criativo, valor, tipo')
     .eq('status', 'approved')
@@ -25,7 +26,7 @@ export async function GET(request: NextRequest) {
   }
 
   // Buscar gastos por criativo
-  const { data: gastos, error: erroGastos } = await supabaseAdmin
+  const { data: gastos, error: erroGastos } = await db
     .from('gastos')
     .select('criativo, valor_gasto')
     .gte('data', inicio.split('T')[0])
@@ -42,27 +43,27 @@ export async function GET(request: NextRequest) {
 
   const [{ data: vendas3d }, { data: gastos3d }, { data: vendas1d }, { data: gastos1d }] =
     await Promise.all([
-      supabaseAdmin
+      db
         .from('vendas')
         .select('criativo, valor')
         .eq('status', 'approved')
         .gte('data', inicio3d)
         .lte('data', fim)
         .not('criativo', 'is', null),
-      supabaseAdmin
+      db
         .from('gastos')
         .select('criativo, valor_gasto')
         .gte('data', inicio3d.split('T')[0])
         .lte('data', fim.split('T')[0])
         .not('criativo', 'is', null),
-      supabaseAdmin
+      db
         .from('vendas')
         .select('criativo, valor')
         .eq('status', 'approved')
         .gte('data', inicio1d)
         .lte('data', fim)
         .not('criativo', 'is', null),
-      supabaseAdmin
+      db
         .from('gastos')
         .select('criativo, valor_gasto')
         .gte('data', inicio1d.split('T')[0])

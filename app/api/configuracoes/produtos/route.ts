@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase'
-import { resolveOrgId } from '@/lib/resolve-org'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 
 export async function GET() {
-  const { data, error } = await supabaseAdmin
+  const { db } = await bancoDoProjeto()
+  const { data, error } = await db
     .from('produtos_mapeamento')
     .select('*')
     .order('nome_produto')
@@ -27,8 +27,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'tipo deve ser "front" ou "upsell"' }, { status: 400 })
   }
 
-  const orgId = await resolveOrgId()
-  const { data, error } = await supabaseAdmin
+  const { db, orgId } = await bancoDoProjeto()
+  const { data, error } = await db
     .from('produtos_mapeamento')
     .upsert({ nome_produto, tipo, org_id: orgId }, { onConflict: 'nome_produto' })
     .select()
@@ -48,7 +48,8 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: 'id é obrigatório' }, { status: 400 })
   }
 
-  const { error } = await supabaseAdmin
+  const { db } = await bancoDoProjeto()
+  const { error } = await db
     .from('produtos_mapeamento')
     .delete()
     .eq('id', id)

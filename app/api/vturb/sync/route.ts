@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 import { subDays, format } from 'date-fns'
 
 const VTURB_API_BASE = 'https://api.vturb.com.br/v1'
@@ -7,7 +8,8 @@ const DELAY_ENTRE_REQUESTS = 600 // ms entre requisições (respeitar rate limit
 
 export async function GET(request: NextRequest) {
   try {
-    const { data: config } = await supabaseAdmin
+    const { db } = await bancoDoProjeto()
+    const { data: config } = await db
       .from('configuracoes')
       .select('valor')
       .eq('chave', 'vturb_api_key')
@@ -40,7 +42,7 @@ export async function GET(request: NextRequest) {
 
     // Salvar/atualizar VSLs
     for (const video of videos) {
-      await supabaseAdmin.from('vsls').upsert(
+      await db.from('vsls').upsert(
         {
           vturb_video_id: video.id,
           nome: video.name ?? video.title ?? video.id,
@@ -74,7 +76,7 @@ export async function GET(request: NextRequest) {
         // Atualizar VSL nas vendas correspondentes
         for (const reg of registros) {
           if (reg.conversion_key) {
-            await supabaseAdmin
+            await db
               .from('vendas')
               .update({ vsl: reg.vsl_nome })
               .eq('sck', reg.conversion_key)
@@ -87,7 +89,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Atualizar última sync
-    await supabaseAdmin
+    await db
       .from('configuracoes')
       .update({ valor: new Date().toISOString() })
       .eq('chave', 'vturb_ultima_sync')

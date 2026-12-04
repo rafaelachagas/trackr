@@ -20,6 +20,7 @@ import { motivosEmTexto } from '@/lib/censura-meta'
 import { enviarTexto } from '@/lib/whatsapp-grupos'
 import { DONO_SAUDE } from '@/lib/whatsapp-saude'
 import { iniciarPlacar } from '@/lib/censura-placar'
+import { dbRafaela } from '@/lib/org-db'
 
 export type TipoProposta = 'adicionar_termo' | 'remover_termo' | 'gravidade' | 'politica_mudou'
 
@@ -72,13 +73,13 @@ async function evidencias(desde: string) {
 
   // Concorrentes há 3+ semanas no ar: o que a biblioteca marca neles passou na Meta.
   const passouConcorrente = new Map<string, number>()
-  const { data: hist } = await supabaseAdmin.from('rastreador_criativos_hist')
+  const { data: hist } = await dbRafaela.from('rastreador_criativos_hist')
     .select('ad_archive_id, headline, body').eq('status', 'ativo').gte('dias_no_ar', 21).limit(300)
   if (hist?.length) {
     const trans: Record<string, string> = {}
     const ids = hist.map((h) => h.ad_archive_id)
     for (let i = 0; i < ids.length; i += 200) {
-      const { data } = await supabaseAdmin.from('rastreador_transcricoes').select('ad_archive_id, texto').in('ad_archive_id', ids.slice(i, i + 200))
+      const { data } = await dbRafaela.from('rastreador_transcricoes').select('ad_archive_id, texto').in('ad_archive_id', ids.slice(i, i + 200))
       for (const r of data ?? []) if (r.texto) trans[r.ad_archive_id] = r.texto
     }
     for (const h of hist) {

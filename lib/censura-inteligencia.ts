@@ -21,6 +21,7 @@ import { normalizar, Token } from '@/lib/censura'
 import {
   GRAVIDADES, Gravidade, Risco, BibliotecaExtra, aplicarExtra, riscosLocais, censuraSozinho,
 } from '@/lib/censura-riscos'
+import { dbRafaela } from '@/lib/org-db'
 
 export const CHAVE_EXTRA = 'censura_biblioteca_extra'
 
@@ -67,12 +68,12 @@ export async function registrarExemplos(itens: Exemplo[]): Promise<{ ok: boolean
 // ---------- biblioteca extra ----------
 
 export async function carregarExtra(): Promise<BibliotecaExtra> {
-  const { data } = await supabaseAdmin.from('configuracoes').select('valor').eq('chave', CHAVE_EXTRA).maybeSingle()
+  const { data } = await dbRafaela.from('configuracoes').select('valor').eq('chave', CHAVE_EXTRA).maybeSingle()
   try { return data?.valor ? JSON.parse(data.valor) : {} } catch { return {} }
 }
 
 export async function salvarExtra(extra: BibliotecaExtra) {
-  const { error } = await supabaseAdmin.from('configuracoes')
+  const { error } = await dbRafaela.from('configuracoes')
     .upsert({ chave: CHAVE_EXTRA, valor: JSON.stringify(extra), updated_at: new Date().toISOString() }, { onConflict: 'chave' })
   if (error) throw new Error(error.message)
 }

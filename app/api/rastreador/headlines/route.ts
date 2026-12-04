@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 import { coletarVariacoes, listarVariacoes } from '@/lib/vigia-pagina'
 
 // Variações da página em teste A/B — renderiza a página do concorrente em N
@@ -18,11 +18,15 @@ export async function GET(req: NextRequest) {
     const soListar = req.nextUrl.searchParams.get('so_listar') === '1'
     if (!bib) return NextResponse.json({ success: false, error: 'bib obrigatório', variacoes: [] }, { status: 200 })
 
+    // Multi-projeto: a biblioteca tem que ser do projeto ativo.
+    const { db } = await bancoDoProjeto()
+    const { data } = await db.from('rastreador_bibliotecas').select('org_id, landing_url').eq('id', bib).maybeSingle()
+    if (!data) return NextResponse.json({ success: false, error: 'Biblioteca não encontrada.', variacoes: [], novas: 0 }, { status: 200 })
+
     if (soListar) {
       return NextResponse.json({ success: true, variacoes: await listarVariacoes(bib), novas: 0 })
     }
 
-    const { data } = await supabaseAdmin.from('rastreador_bibliotecas').select('org_id, landing_url').eq('id', bib).maybeSingle()
     const url = data?.landing_url || ''
     if (!/^https?:\/\//i.test(url)) {
       return NextResponse.json({ success: false, error: 'Sem URL de página cadastrada ainda.', variacoes: await listarVariacoes(bib), novas: 0 }, { status: 200 })

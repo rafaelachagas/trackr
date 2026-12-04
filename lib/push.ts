@@ -6,6 +6,7 @@
 
 import webpush from 'web-push'
 import { supabaseAdmin } from '@/lib/supabase'
+import { dbRafaela } from '@/lib/org-db'
 
 const CHAVE = 'push_subscriptions'
 
@@ -29,7 +30,7 @@ function configurar() {
 }
 
 export async function lerInscricoes(): Promise<Inscricao[]> {
-  const { data } = await supabaseAdmin
+  const { data } = await dbRafaela
     .from('configuracoes').select('valor').eq('chave', CHAVE).maybeSingle()
   try {
     const v = typeof data?.valor === 'string' ? JSON.parse(data.valor) : data?.valor
@@ -43,7 +44,7 @@ async function salvarInscricoes(inscricoes: Inscricao[]) {
   // configuracoes.org_id é NOT NULL: chave nova precisa dele no insert.
   const { data: org } = await supabaseAdmin
     .from('organizations').select('id').order('created_at', { ascending: true }).limit(1).single()
-  const { error } = await supabaseAdmin.from('configuracoes').upsert(
+  const { error } = await dbRafaela.from('configuracoes').upsert(
     { chave: CHAVE, valor: JSON.stringify({ inscricoes }), org_id: org?.id, updated_at: new Date().toISOString() },
     { onConflict: 'chave' },
   )

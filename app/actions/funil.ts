@@ -5,8 +5,7 @@
 // vendas.produto) + VSL vinculada + filtro opcional de campanhas. Precisa do
 // supabase_funil.sql rodado; sem ele as actions degradam com mensagem clara.
 
-import { supabaseAdmin } from '@/lib/supabase'
-import { resolveOrgId } from '@/lib/resolve-org'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 import { chamarLLM, llmDisponivel } from '@/lib/llm'
 
 export interface Funil {
@@ -36,7 +35,8 @@ function normalizarFunil(f: any): Funil {
 
 export async function listarFunis(): Promise<{ success: boolean; data: Funil[]; error?: string; precisaSql?: boolean }> {
   try {
-    const { data, error } = await supabaseAdmin.from('funis').select('*').order('created_at', { ascending: true })
+    const { db } = await bancoDoProjeto()
+    const { data, error } = await db.from('funis').select('*').order('created_at', { ascending: true })
     if (error) throw error
     return { success: true, data: (data ?? []).map(normalizarFunil) }
   } catch (e: any) {
@@ -55,8 +55,7 @@ export async function salvarFunil(input: {
   campanhas: string[]
 }): Promise<{ success: boolean; error?: string; id?: string }> {
   try {
-    const orgId = await resolveOrgId()
-    if (!orgId) throw new Error('Organização não encontrada')
+    const { db } = await bancoDoProjeto()
     if (!input.nome.trim()) throw new Error('Dê um nome pro funil.')
     if (!input.produto_front.trim()) throw new Error('Escolha o produto front.')
     const row = {
@@ -68,11 +67,11 @@ export async function salvarFunil(input: {
       campanhas: input.campanhas ?? [],
     }
     if (input.id) {
-      const { error } = await supabaseAdmin.from('funis').update(row).eq('id', input.id)
+      const { error } = await db.from('funis').update(row).eq('id', input.id)
       if (error) throw error
       return { success: true, id: input.id }
     }
-    const { data, error } = await supabaseAdmin.from('funis').insert({ ...row, org_id: orgId }).select('id').single()
+    const { data, error } = await db.from('funis').insert(row).select('id').single()
     if (error) throw error
     return { success: true, id: data.id }
   } catch (e: any) {
@@ -83,7 +82,8 @@ export async function salvarFunil(input: {
 
 export async function excluirFunil(id: string): Promise<{ success: boolean; error?: string }> {
   try {
-    const { error } = await supabaseAdmin.from('funis').delete().eq('id', id)
+    const { db } = await bancoDoProjeto()
+    const { error } = await db.from('funis').delete().eq('id', id)
     if (error) throw error
     return { success: true }
   } catch (e: any) {
@@ -96,14 +96,15 @@ export async function excluirFunil(id: string): Promise<{ success: boolean; erro
 export async function opcoesFormFunil(): Promise<{ produtos: string[]; campanhas: string[] }> {
   const produtos = new Set<string>()
   const campanhas = new Set<string>()
+  const { db } = await bancoDoProjeto()
   for (let off = 0; off < 50_000; off += 1000) {
-    const { data } = await supabaseAdmin.from('vendas').select('produto').not('produto', 'is', null).range(off, off + 999)
+    const { data } = await db.from('vendas').select('produto').not('produto', 'is', null).range(off, off + 999)
     if (!data?.length) break
     for (const v of data) if (v.produto) produtos.add(v.produto)
     if (data.length < 1000) break
   }
   for (let off = 0; off < 50_000; off += 1000) {
-    const { data } = await supabaseAdmin.from('gastos').select('campaign_name').not('campaign_name', 'is', null).range(off, off + 999)
+    const { data } = await db.from('gastos').select('campaign_name').not('campaign_name', 'is', null).range(off, off + 999)
     if (!data?.length) break
     for (const g of data) if (g.campaign_name) campanhas.add(g.campaign_name)
     if (data.length < 1000) break
@@ -113,7 +114,8 @@ export async function opcoesFormFunil(): Promise<{ produtos: string[]; campanhas
 
 export async function salvarObservacaoFunil(funilId: string, data: string, texto: string): Promise<{ success: boolean; error?: string }> {
   try {
-    const { error } = await supabaseAdmin
+    const { db } = await bancoDoProjeto()
+    const { error } = await db
       .from('funil_observacoes')
       .upsert({ funil_id: funilId, data, texto, updated_at: new Date().toISOString() }, { onConflict: 'funil_id,data' })
     if (error) throw error
@@ -155,7 +157,8 @@ export async function gerarRelatorioFunilIA(input: {
   upsells: { nome: string; qtd: number; faturamento: number; conversao: number | null }[]
   vturb: { playRate: number | null; retencaoPitch: number | null; audienciaPitch: number | null; pitchCheckout: number | null; pitchVenda: number | null } | null
 }): Promise<{ success: boolean; texto?: string; error?: string }> {
-  if (!(await llmDisponivel())) {
+  const { db } = await bancoDoProjeto()
+  if (!(await llmDisponivel(db))) {
     return { success: false, error: 'IA não configurada — escolha um modelo e cole a chave em Configurações → IA.' }
   }
   const brl = (n: number) => `R$ ${n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -180,7 +183,7 @@ Máximo ~400 palavras. Comece direto no diagnóstico, sem saudação nem introdu
 
   // Gemini 3.x gasta "thinking" dentro do maxOutputTokens — teto baixo corta o
   // texto no meio (relatório saía só com a 1ª frase). Folga generosa aqui.
-  const r = await chamarLLM({ prompt, maxTokens: 6000, temperatura: 0.5 })
+  const r = await chamarLLM({ prompt, maxTokens: 6000, temperatura: 0.5, db })
   if (!r.ok) return { success: false, error: r.erro || 'Falha ao chamar a IA.' }
   return { success: true, texto: sanitizarHtmlRelatorio(r.texto) }
 }

@@ -14,6 +14,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { carregarMetaCfg } from '@/lib/meta-campanhas'
 import { faseToken } from '@/lib/meta-chave'
 import { extrairCriativo } from '@/lib/utils'
+import { dbRafaela } from '@/lib/org-db'
 
 const META = 'https://graph.facebook.com/v25.0'
 const TZ = 'America/Sao_Paulo'
@@ -102,7 +103,7 @@ function problemasDaConta(a: any): string[] {
 }
 
 async function lerEstado(): Promise<Estado | null> {
-  const { data } = await supabaseAdmin.from('configuracoes').select('valor').eq('chave', CHAVE_ESTADO).maybeSingle()
+  const { data } = await dbRafaela.from('configuracoes').select('valor').eq('chave', CHAVE_ESTADO).maybeSingle()
   try {
     const v = typeof data?.valor === 'string' ? JSON.parse(data.valor) : data?.valor
     return v?.reprovados ? v : null
@@ -115,7 +116,7 @@ async function salvarEstado(e: Estado) {
   // configuracoes.org_id é NOT NULL: inserir chave nova sem ele falha calado.
   const { data: org } = await supabaseAdmin
     .from('organizations').select('id').order('created_at', { ascending: true }).limit(1).single()
-  const { error } = await supabaseAdmin.from('configuracoes').upsert(
+  const { error } = await dbRafaela.from('configuracoes').upsert(
     { chave: CHAVE_ESTADO, valor: JSON.stringify(e), org_id: org?.id, updated_at: new Date().toISOString() },
     { onConflict: 'chave' },
   )

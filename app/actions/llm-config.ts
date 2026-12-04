@@ -1,7 +1,6 @@
 'use server'
 
-import { supabaseAdmin } from '@/lib/supabase'
-import { resolveOrgId } from '@/lib/resolve-org'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 import { MODELO_PADRAO, parseModelo } from '@/lib/llm-models'
 
 function mascarar(chave: string): string {
@@ -20,10 +19,11 @@ export interface StatusLLM {
 
 export async function getStatusLLM(): Promise<{ success: boolean; data: StatusLLM }> {
   try {
+    const { db } = await bancoDoProjeto()
     const [sel, a, g] = await Promise.all([
-      supabaseAdmin.from('configuracoes').select('valor').eq('chave', 'llm_modelo').maybeSingle(),
-      supabaseAdmin.from('configuracoes').select('valor').eq('chave', 'anthropic_api_key').maybeSingle(),
-      supabaseAdmin.from('configuracoes').select('valor').eq('chave', 'gemini_api_key').maybeSingle(),
+      db.from('configuracoes').select('valor').eq('chave', 'llm_modelo').maybeSingle(),
+      db.from('configuracoes').select('valor').eq('chave', 'anthropic_api_key').maybeSingle(),
+      db.from('configuracoes').select('valor').eq('chave', 'gemini_api_key').maybeSingle(),
     ])
     const aKey = a.data?.valor?.toString().trim() || ''
     const gKey = g.data?.valor?.toString().trim() || ''
@@ -43,11 +43,11 @@ export async function getStatusLLM(): Promise<{ success: boolean; data: StatusLL
 
 export async function salvarModeloLLM(selecao: string) {
   try {
-    const orgId = await resolveOrgId()
+    const { db, orgId } = await bancoDoProjeto()
     if (!orgId) throw new Error('Organização não encontrada')
     const { provider, id } = parseModelo(selecao)
     const valor = `${provider}:${id}`
-    const { error } = await supabaseAdmin.from('configuracoes').upsert(
+    const { error } = await db.from('configuracoes').upsert(
       { chave: 'llm_modelo', valor, org_id: orgId, updated_at: new Date().toISOString() }, { onConflict: 'chave' })
     if (error) throw error
     return { success: true }
@@ -59,12 +59,12 @@ export async function salvarModeloLLM(selecao: string) {
 // provider: 'anthropic' | 'gemini'
 export async function salvarChaveLLM(provider: 'anthropic' | 'gemini', chave: string) {
   try {
-    const orgId = await resolveOrgId()
+    const { db, orgId } = await bancoDoProjeto()
     if (!orgId) throw new Error('Organização não encontrada')
     const token = (chave || '').trim()
     if (token.length < 10) return { success: false, error: 'Chave inválida — cole a chave completa.' }
     const nome = provider === 'gemini' ? 'gemini_api_key' : 'anthropic_api_key'
-    const { error } = await supabaseAdmin.from('configuracoes').upsert(
+    const { error } = await db.from('configuracoes').upsert(
       { chave: nome, valor: token, org_id: orgId, updated_at: new Date().toISOString() }, { onConflict: 'chave' })
     if (error) throw error
     return { success: true }
@@ -76,7 +76,8 @@ export async function salvarChaveLLM(provider: 'anthropic' | 'gemini', chave: st
 export async function removerChaveLLM(provider: 'anthropic' | 'gemini') {
   try {
     const nome = provider === 'gemini' ? 'gemini_api_key' : 'anthropic_api_key'
-    const { error } = await supabaseAdmin.from('configuracoes').delete().eq('chave', nome)
+    const { db } = await bancoDoProjeto()
+    const { error } = await db.from('configuracoes').delete().eq('chave', nome)
     if (error) throw error
     return { success: true }
   } catch (e: any) {

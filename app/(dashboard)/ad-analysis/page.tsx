@@ -11,6 +11,7 @@ import { Calendar, ChevronDown, ArrowUpDown, ExternalLink, RefreshCw, ImageOff, 
 import type { AdMetric } from '@/app/api/meta/ad-metrics/route'
 import type { AcaoOtimizacao } from '@/types'
 import { supabase } from '@/lib/supabase'
+import { orgAtivaNoNavegador } from '@/lib/org-navegador'
 import { useDashboard } from '@/context/DashboardContext'
 
 // ─── Framework de decisão (mesma matriz do Setup) ──────────────────
@@ -495,10 +496,13 @@ export default function AdAnalysisPage() {
 
   // Lê a matriz de decisão do Setup (mesma fonte do Framework) pra rotular cada criativo.
   useEffect(() => {
-    supabase.from('configuracoes').select('chave,valor').in('chave', ['roas_minimo', 'framework_regras']).then(({ data }) => {
-      data?.forEach(c => {
-        if (c.chave === 'roas_minimo' && c.valor) setRoasMin(parseFloat(c.valor) || 2)
-        if (c.chave === 'framework_regras' && c.valor) { try { setRegras(JSON.parse(c.valor)) } catch {} }
+    orgAtivaNoNavegador().then(orgId => {
+      if (!orgId) return
+      supabase.from('configuracoes').select('chave,valor').eq('org_id', orgId).in('chave', ['roas_minimo', 'framework_regras']).then(({ data }) => {
+        data?.forEach(c => {
+          if (c.chave === 'roas_minimo' && c.valor) setRoasMin(parseFloat(c.valor) || 2)
+          if (c.chave === 'framework_regras' && c.valor) { try { setRegras(JSON.parse(c.valor)) } catch {} }
+        })
       })
     })
   }, [])

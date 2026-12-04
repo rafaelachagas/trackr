@@ -1,7 +1,7 @@
 'use client'
 
 import { usePathname } from 'next/navigation'
-import { Eye, Palette, Edit2, EyeOff, LogOut, ChevronDown, Building2, Check, Users, CreditCard, ShieldCheck, Monitor, Smartphone, RotateCcw, Loader2 } from 'lucide-react'
+import { Eye, Palette, Edit2, EyeOff, LogOut, ChevronDown, Building2, Check, Users, CreditCard, ShieldCheck, Monitor, Smartphone, RotateCcw, Loader2, Plus } from 'lucide-react'
 import Link from 'next/link'
 import { pareceSuperAdmin } from '@/lib/admin-client'
 import FiltrosDashboard from '@/components/dashboard/FiltrosDashboard'
@@ -24,7 +24,41 @@ export default function Topbar() {
   const [deviceMenuOpen, setDeviceMenuOpen] = useState(false)
   const deviceRef = useRef<HTMLDivElement>(null)
   const { theme, setTheme, isPrivate, setIsPrivate } = useDashboard()
-  const { user, orgs, activeOrg, setActiveOrg, signOut } = useAuth()
+  const { user, orgs, activeOrg, setActiveOrg, signOut, superAdmin } = useAuth()
+  const [criandoProjeto, setCriandoProjeto] = useState(false)
+
+  const [modalNovoProjeto, setModalNovoProjeto] = useState(false)
+  const [nomeNovoProjeto, setNomeNovoProjeto] = useState('')
+  const [erroNovoProjeto, setErroNovoProjeto] = useState('')
+
+  // Multi-projeto: cria um projeto novo (só o dono do The Track), já entra
+  // nele como admin (ver /api/admin/orgs) e troca pra ele.
+  function abrirNovoProjeto() {
+    setNomeNovoProjeto('')
+    setErroNovoProjeto('')
+    setOrgMenuOpen(false)
+    setModalNovoProjeto(true)
+  }
+
+  async function criarNovoProjeto() {
+    const nome = nomeNovoProjeto.trim()
+    if (!nome) { setErroNovoProjeto('Dá um nome pro projeto.'); return }
+    setCriandoProjeto(true)
+    setErroNovoProjeto('')
+    try {
+      const r = await fetch('/api/admin/orgs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ nome, plan_name: 'Interno' }),
+      })
+      const j = await r.json()
+      if (!r.ok || !j.org?.id) throw new Error(j.error || 'Falha ao criar projeto')
+      setActiveOrg({ org_id: j.org.id, org_name: j.org.name, role: 'admin' })
+    } catch (e: any) {
+      setErroNovoProjeto(e?.message || 'Falha ao criar projeto')
+      setCriandoProjeto(false)
+    }
+  }
 
   const [orgMenuOpen, setOrgMenuOpen] = useState(false)
   const [userMenuOpen, setUserMenuOpen] = useState(false)
@@ -214,6 +248,17 @@ export default function Topbar() {
                           {activeOrg.org_id === org.org_id && <Check className="w-3 h-3" />}
                         </button>
                       ))}
+                      {superAdmin && (
+                        <button
+                          onClick={abrirNovoProjeto}
+                          disabled={criandoProjeto}
+                          className="w-full flex items-center gap-2 px-3 py-2.5 rounded-lg text-xs font-semibold transition hover:bg-white/5 text-left disabled:opacity-50"
+                          style={{ color: '#2E90FA' }}
+                        >
+                          {criandoProjeto ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+                          Novo projeto
+                        </button>
+                      )}
                     </div>
                     {activeOrg.role === 'admin' && (
                       <>
@@ -315,6 +360,61 @@ export default function Topbar() {
       )}
       {modalAssinatura && activeOrg && (
         <ModalAssinatura activeOrg={activeOrg} onClose={() => setModalAssinatura(false)} />
+      )}
+      {modalNovoProjeto && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4" onClick={() => !criandoProjeto && setModalNovoProjeto(false)}>
+          <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" />
+          <div
+            className="relative z-10 w-full max-w-sm rounded-2xl shadow-2xl overflow-hidden"
+            style={{ backgroundColor: 'var(--popover)', border: '1px solid var(--border)' }}
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-3 px-6 py-5 border-b" style={{ borderColor: 'var(--border)' }}>
+              <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ backgroundColor: 'rgba(46, 144, 250,0.1)' }}>
+                <Building2 className="w-4 h-4 text-primary" />
+              </div>
+              <h2 className="text-base font-black text-foreground tracking-tight flex-1">Novo projeto</h2>
+            </div>
+            <form
+              className="p-6 space-y-4"
+              onSubmit={e => { e.preventDefault(); criarNovoProjeto() }}
+            >
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-muted-foreground">Nome do projeto</label>
+                <input
+                  autoFocus
+                  value={nomeNovoProjeto}
+                  onChange={e => setNomeNovoProjeto(e.target.value)}
+                  disabled={criandoProjeto}
+                  placeholder="Ex.: Meu infoproduto"
+                  className="w-full rounded-lg px-3 py-2 text-sm bg-transparent text-foreground outline-none focus:ring-2 focus:ring-primary/40"
+                  style={{ border: '1px solid var(--border)' }}
+                />
+                <p className="text-[11px] text-muted-foreground">Começa vazio e separado do projeto da Rafaela. Você entra nele como admin.</p>
+              </div>
+              {erroNovoProjeto && <p className="text-xs text-red-400">{erroNovoProjeto}</p>}
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setModalNovoProjeto(false)}
+                  disabled={criandoProjeto}
+                  className="px-4 py-2 rounded-lg text-xs font-semibold text-muted-foreground hover:bg-white/5 transition disabled:opacity-50"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={criandoProjeto || !nomeNovoProjeto.trim()}
+                  className="px-4 py-2 rounded-lg text-xs font-bold text-white flex items-center gap-2 transition disabled:opacity-50"
+                  style={{ backgroundColor: '#2E90FA' }}
+                >
+                  {criandoProjeto && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  Criar projeto
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
     </>
   )

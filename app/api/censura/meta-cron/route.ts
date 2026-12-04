@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase'
 import { descobrir, transcreverProximo, analisarProximos } from '@/lib/censura-meta'
+import { dbRafaela } from '@/lib/org-db'
 
 // Fase 2 da inteligência do Editor de Censura (lib/censura-meta.ts).
 // A cada 30 min: (a cada 3h) busca reprovados/aprovados nas contas, transcreve
@@ -21,11 +22,11 @@ export async function GET(request: NextRequest) {
   const ini = Date.now()
   const out: Record<string, unknown> = {}
   try {
-    const { data } = await supabaseAdmin.from('configuracoes').select('valor').eq('chave', CHAVE).maybeSingle()
+    const { data } = await dbRafaela.from('configuracoes').select('valor').eq('chave', CHAVE).maybeSingle()
     const ultima = data?.valor ? new Date(data.valor).getTime() : 0
     if (request.nextUrl.searchParams.get('descobrir') || Date.now() - ultima > INTERVALO_DESCOBERTA_MS) {
       out.descoberta = await descobrir()
-      await supabaseAdmin.from('configuracoes').upsert({ chave: CHAVE, valor: new Date().toISOString(), updated_at: new Date().toISOString() }, { onConflict: 'chave' })
+      await dbRafaela.from('configuracoes').upsert({ chave: CHAVE, valor: new Date().toISOString(), updated_at: new Date().toISOString() }, { onConflict: 'chave' })
     }
     // Transcreve em sequência (a maioria cai no "só texto" em 1–2 s) e deixa
     // metade do tempo pra IA achar os trechos culpados.

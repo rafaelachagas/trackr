@@ -6,6 +6,7 @@ import { createHmac } from 'crypto'
 import { supabaseAdmin } from '@/lib/supabase'
 import { hashTexto, lerTextoDaImagem } from '@/lib/llm'
 import { RASTREADOR_URL, RASTREADOR_APIKEY } from '@/lib/rastreador'
+import { dbDaOrg } from '@/lib/org-db'
 
 // Assinatura HMAC pros links de download de VSL — o navegador só vê
 // /api/rastreador/vsl-download?u=...&t=..., nunca o IP da VPS nem a chave.
@@ -732,7 +733,8 @@ async function lerJson<T>(chave: string, fallback: T): Promise<T> {
 }
 
 async function gravarJson(orgId: string, chave: string, valor: any) {
-  await supabaseAdmin.from('configuracoes').upsert(
+  // dbDaOrg: conflito vira (org_id, chave) — cada projeto com o seu.
+  await dbDaOrg(orgId).from('configuracoes').upsert(
     { chave, valor: JSON.stringify(valor), org_id: orgId, updated_at: new Date().toISOString() },
     { onConflict: 'chave' })
 }

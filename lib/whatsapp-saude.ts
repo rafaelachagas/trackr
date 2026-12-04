@@ -24,6 +24,7 @@ import { formatarMoeda } from '@/lib/utils'
 import { SITE_URL } from '@/lib/whatsapp'
 import { gruposLigados, enviarTexto, fetchTimeout } from '@/lib/whatsapp-grupos'
 import { verificarAlertasMeta } from '@/lib/whatsapp-alertas-meta'
+import { dbRafaela } from '@/lib/org-db'
 
 export const CHAVE_SAUDE = 'whatsapp_saude'
 export const CMD_SAUDE_START = '/start-saude'
@@ -147,8 +148,8 @@ const pct = (v: number | null) => (v == null ? '—' : `${v.toFixed(1).replace('
 // Números de HOJE de cada VSL ativa. Falha de uma VSL não derruba as outras.
 async function buscarVsls(dia: string): Promise<{ vsls: VslHoje[]; erro: boolean }> {
   const [{ data }, { data: mapa }] = await Promise.all([
-    supabaseAdmin.from('vsls').select('id, nome').eq('ativo', true),
-    supabaseAdmin.from('configuracoes').select('valor').eq('chave', CHAVE_VSL_CONTA).maybeSingle(),
+    dbRafaela.from('vsls').select('id, nome').eq('ativo', true),
+    dbRafaela.from('configuracoes').select('valor').eq('chave', CHAVE_VSL_CONTA).maybeSingle(),
   ])
   let contaDaVsl: Record<string, string> = {}
   try { contaDaVsl = typeof mapa?.valor === 'string' ? JSON.parse(mapa.valor) : (mapa?.valor ?? {}) } catch {}
@@ -184,7 +185,7 @@ async function buscarVsls(dia: string): Promise<{ vsls: VslHoje[]; erro: boolean
 }
 
 async function lerSnapshot(): Promise<Snapshot | null> {
-  const { data } = await supabaseAdmin
+  const { data } = await dbRafaela
     .from('configuracoes').select('valor').eq('chave', CHAVE_SNAPSHOT).maybeSingle()
   try {
     const v = typeof data?.valor === 'string' ? JSON.parse(data.valor) : data?.valor
@@ -198,7 +199,7 @@ async function salvarSnapshot(snap: Snapshot) {
   // configuracoes.org_id é NOT NULL: inserir chave nova sem ele falha calado.
   const { data: org } = await supabaseAdmin
     .from('organizations').select('id').order('created_at', { ascending: true }).limit(1).single()
-  const { error } = await supabaseAdmin.from('configuracoes').upsert(
+  const { error } = await dbRafaela.from('configuracoes').upsert(
     { chave: CHAVE_SNAPSHOT, valor: JSON.stringify(snap), org_id: org?.id, updated_at: new Date().toISOString() },
     { onConflict: 'chave' },
   )

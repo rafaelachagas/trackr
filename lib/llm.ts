@@ -3,7 +3,9 @@
 // Sem SDK — só fetch. Degrada com mensagem clara se faltar a chave.
 
 import { supabaseAdmin } from '@/lib/supabase'
+import type { DbDaOrg } from '@/lib/org-db'
 import { parseModelo, anthropicAceitaTemperature, MODELO_PADRAO, type ProviderLLM } from '@/lib/llm-models'
+import { dbPadrao } from '@/lib/org-ativa'
 
 const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages'
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models'
@@ -16,16 +18,19 @@ export interface LLMConfig {
   geminiKey?: string
 }
 
-async function lerConfigValor(chave: string): Promise<string | null> {
-  const { data } = await supabaseAdmin.from('configuracoes').select('valor').eq('chave', chave).maybeSingle()
+// `db` opcional: telas do usuário passam o banco do projeto ativo (cada projeto
+// tem suas chaves). Sem db (cron/webhook/WhatsApp) segue lendo como antes.
+// Sem db: projeto ativo da sessão; sem sessão (cron/webhook) = Rafaela.
+async function lerConfigValor(chave: string, db?: DbDaOrg): Promise<string | null> {
+  const { data } = await (db ?? await dbPadrao()).from('configuracoes').select('valor').eq('chave', chave).maybeSingle()
   return data?.valor?.toString().trim() || null
 }
 
-export async function getLLMConfig(): Promise<LLMConfig> {
+export async function getLLMConfig(db?: DbDaOrg): Promise<LLMConfig> {
   const [sel, aKey, gKey] = await Promise.all([
-    lerConfigValor('llm_modelo'),
-    lerConfigValor('anthropic_api_key'),
-    lerConfigValor('gemini_api_key'),
+    lerConfigValor('llm_modelo', db),
+    lerConfigValor('anthropic_api_key', db),
+    lerConfigValor('gemini_api_key', db),
   ])
   const selecao = sel || MODELO_PADRAO
   const { provider, id } = parseModelo(selecao)
@@ -39,14 +44,14 @@ export async function getLLMConfig(): Promise<LLMConfig> {
 }
 
 // A IA está pronta pra usar? (chave do provider selecionado existe)
-export async function llmDisponivel(): Promise<boolean> {
-  const c = await getLLMConfig()
+export async function llmDisponivel(db?: DbDaOrg): Promise<boolean> {
+  const c = await getLLMConfig(db)
   return c.provider === 'gemini' ? !!c.geminiKey : !!c.anthropicKey
 }
 
 // Modelo atualmente selecionado, em "provider:id" (pra registrar no histórico).
-export async function modeloSelecionado(): Promise<string> {
-  return (await getLLMConfig()).selecao
+export async function modeloSelecionado(db?: DbDaOrg): Promise<string> {
+  return (await getLLMConfig(db)).selecao
 }
 
 export interface LLMResult {
@@ -69,8 +74,10 @@ export async function chamarLLM(opts: {
   schema?: Record<string, unknown>
   /** Padrão 60s. Análise de texto longo precisa de mais. */
   timeoutMs?: number
+  /** Banco do projeto ativo (telas do usuário). Sem ele, lê como antes. */
+  db?: DbDaOrg
 }): Promise<LLMResult> {
-  const cfg = await getLLMConfig()
+  const cfg = await getLLMConfig(opts.db)
   if (cfg.provider === 'gemini') return chamarGemini(cfg, opts)
   return chamarAnthropic(cfg, opts)
 }

@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 
 export async function GET() {
-  const { data: vsls, error } = await supabaseAdmin
+  const { db } = await bancoDoProjeto()
+  const { data: vsls, error } = await db
     .from('vsls')
     .select('*')
     .order('nome')

@@ -1,35 +1,15 @@
 'use server'
 
-import { supabaseAdmin } from '@/lib/supabase'
-import { createSupabaseServer } from '@/lib/supabase-server'
 import { revalidatePath } from 'next/cache'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 
 /**
- * Resolve o org_id ativo. A tabela `configuracoes` tem org_id NOT NULL — sem ele
- * o upsert de uma chave nova quebra ("null value in column org_id").
- * Usa a org do usuário logado; cai para a primeira org (single-tenant).
+ * Projeto ativo (seletor do topo) + banco preso nele. A tabela `configuracoes`
+ * tem org_id NOT NULL — o wrapper põe org_id e troca o conflito pra
+ * 'org_id,chave' (cada projeto tem seu token e suas contas da Meta).
  */
-async function resolveOrgId(): Promise<string | null> {
-  try {
-    const supabase = await createSupabaseServer()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (user) {
-      const { data } = await supabaseAdmin
-        .from('organization_members')
-        .select('org_id')
-        .eq('user_id', user.id)
-        .limit(1)
-        .single()
-      if (data?.org_id) return data.org_id
-    }
-  } catch {}
-  const { data: org } = await supabaseAdmin
-    .from('organizations')
-    .select('id')
-    .order('created_at', { ascending: true })
-    .limit(1)
-    .single()
-  return org?.id ?? null
+async function projetoAtivo() {
+  try { return await bancoDoProjeto() } catch { return null }
 }
 
 /**
@@ -39,14 +19,15 @@ async function resolveOrgId(): Promise<string | null> {
  * IDs vêm sem o prefixo "act_".
  */
 export async function salvarContasAnuncio(ids: string[]) {
-  const org_id = await resolveOrgId()
-  if (!org_id) return { success: false, error: 'Organização não encontrada. Faça login novamente.' }
+  const projeto = await projetoAtivo()
+  if (!projeto) return { success: false, error: 'Organização não encontrada. Faça login novamente.' }
+  const { db, orgId: org_id } = projeto
 
   // dedup + limpa prefixo act_ por segurança
   const limpos = Array.from(new Set(ids.map((id) => id.replace('act_', '').trim()).filter(Boolean)))
   const now = new Date().toISOString()
 
-  const { error } = await supabaseAdmin.from('configuracoes').upsert(
+  const { error } = await db.from('configuracoes').upsert(
     [
       { chave: 'meta_ad_account_ids', valor: JSON.stringify(limpos), org_id, updated_at: now },
       // Mantém o campo legado (single) apontando para a primeira conta
@@ -66,15 +47,16 @@ export async function salvarContasAnuncio(ids: string[]) {
  * Aceita vírgula ou ponto ("13,83" / "13.83"). Zero desliga o imposto.
  */
 export async function salvarImpostoMeta(aliquota: string) {
-  const org_id = await resolveOrgId()
-  if (!org_id) return { success: false, error: 'Organização não encontrada. Faça login novamente.' }
+  const projeto = await projetoAtivo()
+  if (!projeto) return { success: false, error: 'Organização não encontrada. Faça login novamente.' }
+  const { db, orgId: org_id } = projeto
 
   const pct = parseFloat(String(aliquota).replace(',', '.'))
   if (isNaN(pct) || pct < 0 || pct > 100) {
     return { success: false, error: 'Alíquota inválida — use um número entre 0 e 100 (ex: 13,83).' }
   }
 
-  const { error } = await supabaseAdmin.from('configuracoes').upsert(
+  const { error } = await db.from('configuracoes').upsert(
     { chave: 'meta_imposto_pct', valor: String(pct), org_id, updated_at: new Date().toISOString() },
     { onConflict: 'chave' }
   )
@@ -93,8 +75,9 @@ export async function salvarImpostoMeta(aliquota: string) {
 export async function conectarMetaComToken(tokenRaw: string) {
   const token = (tokenRaw ?? '').trim()
   if (!token) return { success: false, error: 'Cole um token antes de conectar.' }
-  const org_id = await resolveOrgId()
-  if (!org_id) return { success: false, error: 'Organização não encontrada. Faça login novamente.' }
+  const projeto = await projetoAtivo()
+  if (!projeto) return { success: false, error: 'Organização não encontrada. Faça login novamente.' }
+  const { db, orgId: org_id } = projeto
 
   const V = 'https://graph.facebook.com/v25.0'
   try {
@@ -106,7 +89,7 @@ export async function conectarMetaComToken(tokenRaw: string) {
     const accounts = (accRes?.data ?? []).map((a: any) => ({ id: a.id, name: a.name, currency: a.currency, account_status: a.account_status }))
 
     const now = new Date().toISOString()
-    const { error } = await supabaseAdmin.from('configuracoes').upsert(
+    const { error } = await db.from('configuracoes').upsert(
       [
         { chave: 'meta_access_token', valor: token, org_id, updated_at: now },
         { chave: 'meta_user_name', valor: me?.name || 'Token manual', org_id, updated_at: now },
@@ -123,11 +106,12 @@ export async function conectarMetaComToken(tokenRaw: string) {
 }
 
 export async function desconectarContaMeta() {
-  const org_id = await resolveOrgId()
-  if (!org_id) return { success: false, error: 'Organização não encontrada. Faça login novamente.' }
+  const projeto = await projetoAtivo()
+  if (!projeto) return { success: false, error: 'Organização não encontrada. Faça login novamente.' }
+  const { db, orgId: org_id } = projeto
 
   const now = new Date().toISOString()
-  const { error } = await supabaseAdmin.from('configuracoes').upsert(
+  const { error } = await db.from('configuracoes').upsert(
     [
       { chave: 'meta_access_token', valor: '', org_id, updated_at: now },
       { chave: 'meta_user_name', valor: '', org_id, updated_at: now },

@@ -1,7 +1,7 @@
 'use server'
 
 import { supabaseAdmin } from '@/lib/supabase'
-import { resolveOrgId } from '@/lib/resolve-org'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 import { capturarPaginaCore, acharVslUrl, acharVslUrls, linkProxyVsl, detectarAbTeste, htmlParaTexto, extrairHeadline, detectarPrecos, detectarStack, atualizarDiarioAb, lerDiarioConcorrente, headlinesEmTeste, BUCKET_PRINTS, type ResultadoCaptura, type EventoDiario, type HeadlineVariante } from '@/lib/vigia-pagina'
 
 // Captura a página-alvo (landing_url) de uma biblioteca e versiona se mudou.
@@ -9,8 +9,10 @@ import { capturarPaginaCore, acharVslUrl, acharVslUrls, linkProxyVsl, detectarAb
 // vigia 24/7); aqui só resolvemos a organização da sessão.
 export async function capturarPagina(bibliotecaId: string, urlOverride?: string): Promise<ResultadoCaptura> {
   try {
-    const orgId = await resolveOrgId()
-    if (!orgId) throw new Error('Organização não encontrada')
+    const { db, orgId } = await bancoDoProjeto()
+    // Multi-projeto: a biblioteca (id vindo do navegador) tem que ser do projeto ativo.
+    const { data: bib } = await db.from('rastreador_bibliotecas').select('id').eq('id', bibliotecaId).maybeSingle()
+    if (!bib) throw new Error('Biblioteca não encontrada')
     return await capturarPaginaCore(orgId, bibliotecaId, urlOverride)
   } catch (e: any) {
     return { success: false, error: e.message }
@@ -22,7 +24,8 @@ export async function capturarPagina(bibliotecaId: string, urlOverride?: string)
 // essa URL na fila de transcrição (/api/rastreador/transcrever).
 export async function acharVslConcorrente(bibliotecaId: string): Promise<{ success: boolean; url?: string; origem?: string; error?: string }> {
   try {
-    const { data: ultima } = await supabaseAdmin
+    const { db } = await bancoDoProjeto()
+    const { data: ultima } = await db
       .from('rastreador_paginas_hist').select('html')
       .eq('biblioteca_id', bibliotecaId).order('capturado_em', { ascending: false }).limit(1).maybeSingle()
     if (!ultima?.html) return { success: false, error: 'Ainda não capturei a página desse concorrente — o vigia roda de hora em hora, ou clique em Capturar/versionar.' }
@@ -39,7 +42,8 @@ export async function acharVslConcorrente(bibliotecaId: string): Promise<{ succe
 export interface VslCandidata { url: string; origem: string; download: string; peso?: number }
 export async function listarVslsConcorrente(bibliotecaId: string): Promise<{ success: boolean; itens: VslCandidata[]; error?: string }> {
   try {
-    const { data: ultima } = await supabaseAdmin
+    const { db } = await bancoDoProjeto()
+    const { data: ultima } = await db
       .from('rastreador_paginas_hist').select('html')
       .eq('biblioteca_id', bibliotecaId).order('capturado_em', { ascending: false }).limit(1).maybeSingle()
     if (!ultima?.html) return { success: false, itens: [], error: 'Ainda não capturei a página desse concorrente — o vigia roda de hora em hora, ou clique em Capturar/versionar.' }
@@ -130,7 +134,8 @@ export interface AbDetectado {
 }
 export async function detectarAbVslConcorrente(bibliotecaId: string): Promise<{ success: boolean; data?: AbDetectado; error?: string }> {
   try {
-    const { data: bib } = await supabaseAdmin
+    const { db } = await bancoDoProjeto()
+    const { data: bib } = await db
       .from('rastreador_bibliotecas').select('landing_url').eq('id', bibliotecaId).maybeSingle()
     if (!bib?.landing_url) return { success: false, error: 'Sem URL de página cadastrada — o vigia adota uma sozinho na próxima rodada, ou cole no campo acima.' }
     const r = await detectarAbTeste(bib.landing_url, 6)
@@ -162,7 +167,8 @@ export async function detectarAbVslConcorrente(bibliotecaId: string): Promise<{ 
 // funções async. Quem precisa do tipo importa de '@/lib/vigia-pagina'.
 export async function detectarHeadlinesConcorrente(bibliotecaId: string): Promise<{ success: boolean; variantes: HeadlineVariante[]; sessoes: number; error?: string }> {
   try {
-    const { data: bib } = await supabaseAdmin
+    const { db } = await bancoDoProjeto()
+    const { data: bib } = await db
       .from('rastreador_bibliotecas').select('landing_url').eq('id', bibliotecaId).maybeSingle()
     if (!bib?.landing_url) return { success: false, variantes: [], sessoes: 0, error: 'Sem URL de página cadastrada ainda.' }
     const { variantes, sessoes } = await headlinesEmTeste(bib.landing_url, 6)
@@ -212,6 +218,10 @@ export async function resolverEscolhaVsl(escolha: { tipo: string; valor: string 
 // faz isso de hora em hora sozinho — o botão é pra quem quer checar na hora).
 export async function listarDiarioConcorrente(bibliotecaId: string): Promise<{ success: boolean; data: EventoDiario[] }> {
   try {
+    // Confere que a biblioteca é do projeto ativo antes de ler o diário.
+    const { db } = await bancoDoProjeto()
+    const { data: bib } = await db.from('rastreador_bibliotecas').select('id').eq('id', bibliotecaId).maybeSingle()
+    if (!bib) return { success: true, data: [] }
     return { success: true, data: await lerDiarioConcorrente(bibliotecaId) }
   } catch {
     return { success: true, data: [] }
@@ -220,9 +230,8 @@ export async function listarDiarioConcorrente(bibliotecaId: string): Promise<{ s
 
 export async function atualizarDiarioConcorrente(bibliotecaId: string): Promise<{ success: boolean; evento?: EventoDiario | null; data: EventoDiario[]; error?: string }> {
   try {
-    const orgId = await resolveOrgId()
-    if (!orgId) throw new Error('Organização não encontrada')
-    const { data: bib } = await supabaseAdmin.from('rastreador_bibliotecas').select('landing_url').eq('id', bibliotecaId).maybeSingle()
+    const { db, orgId } = await bancoDoProjeto()
+    const { data: bib } = await db.from('rastreador_bibliotecas').select('landing_url').eq('id', bibliotecaId).maybeSingle()
     if (!bib?.landing_url) return { success: false, data: [], error: 'Sem URL de página cadastrada ainda.' }
     const html = await fetch(bib.landing_url, { cache: 'no-store', headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36' } }).then((r) => r.text())
     const evento = await atualizarDiarioAb(orgId, bibliotecaId, html, new Date().toISOString(), bib.landing_url)
@@ -245,7 +254,8 @@ export interface VersaoPagina {
 
 export async function listarVersoesPagina(bibliotecaId: string) {
   try {
-    const { data, error } = await supabaseAdmin
+    const { db } = await bancoDoProjeto()
+    const { data, error } = await db
       .from('rastreador_paginas_hist')
       .select('id, url, titulo, precos, stack, resumo_mudanca, capturado_em, conteudo_hash')
       .eq('biblioteca_id', bibliotecaId).order('capturado_em', { ascending: false }).limit(40)

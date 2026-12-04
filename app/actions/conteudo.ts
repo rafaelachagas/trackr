@@ -1,7 +1,7 @@
 'use server'
 
-import { supabaseAdmin } from '@/lib/supabase'
-import { resolveOrgId } from '@/lib/resolve-org'
+import { bancoDoProjeto } from '@/lib/org-ativa'
+import type { DbDaOrg } from '@/lib/org-db'
 import { TRANSCRITOR_URL, TRANSCRITOR_APIKEY } from '@/lib/transcritor'
 import { RASTREADOR_URL, RASTREADOR_APIKEY } from '@/lib/rastreador'
 
@@ -46,25 +46,27 @@ function normalizar(url: string): string {
   try { const u = new URL(url); return `${u.origin}${u.pathname}`.replace(/\/$/, '').toLowerCase() } catch { return url.toLowerCase() }
 }
 
-async function lerPerfis(orgId: string): Promise<PerfilConteudo[]> {
+async function lerPerfis(db: DbDaOrg): Promise<PerfilConteudo[]> {
   try {
-    const { data } = await supabaseAdmin.from('configuracoes').select('valor').eq('chave', `conteudo_perfis_${orgId}`).maybeSingle()
+    const { data } = await db.from('configuracoes').select('valor').eq('chave', `conteudo_perfis_${db.orgId}`).maybeSingle()
     return data?.valor ? JSON.parse(data.valor) : []
   } catch { return [] }
 }
-async function gravarPerfis(orgId: string, perfis: PerfilConteudo[]) {
-  await supabaseAdmin.from('configuracoes').upsert(
-    { chave: `conteudo_perfis_${orgId}`, valor: JSON.stringify(perfis.slice(0, 60)), org_id: orgId, updated_at: new Date().toISOString() },
+async function gravarPerfis(db: DbDaOrg, perfis: PerfilConteudo[]) {
+  await db.from('configuracoes').upsert(
+    { chave: `conteudo_perfis_${db.orgId}`, valor: JSON.stringify(perfis.slice(0, 60)), updated_at: new Date().toISOString() },
     { onConflict: 'chave' })
 }
 
 // Cookie do Instagram — configurado UMA VEZ pelo admin, guardado no servidor.
-// Qualquer usuário do The Track usa esse cookie sem precisar colar nada.
+// Qualquer usuário do projeto usa esse cookie sem precisar colar nada.
+// Multi-projeto: fica nas configuracoes do PROJETO ATIVO (cada projeto conecta o seu).
 const CHAVE_IG = 'instagram_sessionid'
 
 async function cookieInstagram(): Promise<string> {
   try {
-    const { data } = await supabaseAdmin.from('configuracoes').select('valor').eq('chave', CHAVE_IG).maybeSingle()
+    const { db } = await bancoDoProjeto()
+    const { data } = await db.from('configuracoes').select('valor').eq('chave', CHAVE_IG).maybeSingle()
     return (data?.valor || '').toString().trim()
   } catch { return '' }
 }
@@ -79,8 +81,7 @@ export async function statusInstagram(): Promise<{ configurado: boolean }> {
 // NÃO é guardada — só passa pra VPS logar e pegar a sessão.
 export async function conectarInstagramLogin(username: string, password: string, code = ''): Promise<{ success: boolean; twoFactor?: boolean; checkpoint?: boolean; error?: string }> {
   try {
-    const orgId = await resolveOrgId()
-    if (!orgId) throw new Error('Organização não encontrada')
+    const { db } = await bancoDoProjeto()
     if (!username.trim() || !password) return { success: false, error: 'Usuário e senha são obrigatórios.' }
     const ctrl = new AbortController()
     const t = setTimeout(() => ctrl.abort(), 90000)
@@ -95,8 +96,8 @@ export async function conectarInstagramLogin(username: string, password: string,
     if (j.checkpoint) return { success: false, checkpoint: true, error: j.error }
     if (!j.ok || !j.sessionid) return { success: false, error: j.error || 'Falha no login.' }
     // Guarda o sessionid (não a senha).
-    await supabaseAdmin.from('configuracoes').upsert(
-      { chave: CHAVE_IG, valor: String(j.sessionid).trim(), org_id: orgId, updated_at: new Date().toISOString() },
+    await db.from('configuracoes').upsert(
+      { chave: CHAVE_IG, valor: String(j.sessionid).trim(), updated_at: new Date().toISOString() },
       { onConflict: 'chave' })
     return { success: true }
   } catch (e: any) {
@@ -110,8 +111,7 @@ export async function conectarInstagramLogin(username: string, password: string,
 // token, e a confirmação vem em confirmarCodigoInstagram.
 export async function conectarInstagramNavegador(username: string, password: string): Promise<{ success: boolean; needsCode?: boolean; token?: string; tipo?: string; error?: string }> {
   try {
-    const orgId = await resolveOrgId()
-    if (!orgId) throw new Error('Organização não encontrada')
+    const { db } = await bancoDoProjeto()
     if (!username.trim() || !password) return { success: false, error: 'Usuário e senha são obrigatórios.' }
     const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 90000)
     const r = await fetch(`${RASTREADOR_URL}/ig_login`, {
@@ -123,8 +123,8 @@ export async function conectarInstagramNavegador(username: string, password: str
     if (!j) return { success: false, error: 'Resposta inválida do servidor.' }
     if (j.needsCode) return { success: false, needsCode: true, token: j.token, tipo: j.tipo }
     if (!j.ok || !j.sessionid) return { success: false, error: j.error || 'Falha no login.' }
-    await supabaseAdmin.from('configuracoes').upsert(
-      { chave: CHAVE_IG, valor: String(j.sessionid).trim(), org_id: orgId, updated_at: new Date().toISOString() },
+    await db.from('configuracoes').upsert(
+      { chave: CHAVE_IG, valor: String(j.sessionid).trim(), updated_at: new Date().toISOString() },
       { onConflict: 'chave' })
     return { success: true }
   } catch (e: any) {
@@ -134,8 +134,7 @@ export async function conectarInstagramNavegador(username: string, password: str
 
 export async function confirmarCodigoInstagram(token: string, code: string): Promise<{ success: boolean; error?: string }> {
   try {
-    const orgId = await resolveOrgId()
-    if (!orgId) throw new Error('Organização não encontrada')
+    const { db } = await bancoDoProjeto()
     const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 90000)
     const r = await fetch(`${RASTREADOR_URL}/ig_login_codigo`, {
       method: 'POST', signal: ctrl.signal, cache: 'no-store',
@@ -145,8 +144,8 @@ export async function confirmarCodigoInstagram(token: string, code: string): Pro
     const j = await r.json().catch(() => null)
     if (!j) return { success: false, error: 'Resposta inválida.' }
     if (!j.ok || !j.sessionid) return { success: false, error: j.error || 'Código não confirmou.' }
-    await supabaseAdmin.from('configuracoes').upsert(
-      { chave: CHAVE_IG, valor: String(j.sessionid).trim(), org_id: orgId, updated_at: new Date().toISOString() },
+    await db.from('configuracoes').upsert(
+      { chave: CHAVE_IG, valor: String(j.sessionid).trim(), updated_at: new Date().toISOString() },
       { onConflict: 'chave' })
     return { success: true }
   } catch (e: any) {
@@ -156,12 +155,11 @@ export async function confirmarCodigoInstagram(token: string, code: string): Pro
 
 export async function salvarCookieInstagram(cookie: string): Promise<{ success: boolean; error?: string }> {
   try {
-    const orgId = await resolveOrgId()
-    if (!orgId) throw new Error('Organização não encontrada')
+    const { db } = await bancoDoProjeto()
     let val = (cookie || '').trim()
     if (val.toLowerCase().startsWith('sessionid=')) val = val.split('=', 2)[1]
-    await supabaseAdmin.from('configuracoes').upsert(
-      { chave: CHAVE_IG, valor: val, org_id: orgId, updated_at: new Date().toISOString() },
+    await db.from('configuracoes').upsert(
+      { chave: CHAVE_IG, valor: val, updated_at: new Date().toISOString() },
       { onConflict: 'chave' })
     return { success: true }
   } catch (e: any) { return { success: false, error: e.message } }
@@ -226,18 +224,17 @@ export async function verStoriesPerfil(url: string): Promise<{ success: boolean;
 }
 
 export async function listarPerfisConteudo(): Promise<{ success: boolean; data: PerfilConteudo[] }> {
-  const orgId = await resolveOrgId()
-  if (!orgId) return { success: false, data: [] }
-  let perfis = await lerPerfis(orgId)
+  const { db, orgId } = await bancoDoProjeto()
+  let perfis = await lerPerfis(db)
   // Migração única: perfis sem agendamento passam a puxar todo dia (freq padrão).
   try {
-    const flag = await supabaseAdmin.from('configuracoes').select('valor').eq('chave', `conteudo_freq_migrado_${orgId}`).maybeSingle()
+    const flag = await db.from('configuracoes').select('valor').eq('chave', `conteudo_freq_migrado_${orgId}`).maybeSingle()
     if (!flag.data?.valor) {
       let mudou = false
       for (const p of perfis) if (p.freqDias == null) { p.freqDias = 1; mudou = true }
-      if (mudou) await gravarPerfis(orgId, perfis)
-      await supabaseAdmin.from('configuracoes').upsert(
-        { chave: `conteudo_freq_migrado_${orgId}`, valor: '1', org_id: orgId, updated_at: new Date().toISOString() },
+      if (mudou) await gravarPerfis(db, perfis)
+      await db.from('configuracoes').upsert(
+        { chave: `conteudo_freq_migrado_${orgId}`, valor: '1', updated_at: new Date().toISOString() },
         { onConflict: 'chave' })
     }
   } catch { /* migração é best-effort */ }
@@ -274,12 +271,11 @@ export interface SugestaoGrupo { comId: string; comHandle: string; comNome?: str
 // sinal forte (>=60) junta sozinho; sinal médio (>=30) devolve uma `sugestao`.
 export async function salvarPerfilConteudo(url: string, igCookie = '', freqDias: number | null = null): Promise<{ success: boolean; data?: PerfilConteudo[]; novoId?: string; sugestao?: SugestaoGrupo; error?: string }> {
   try {
-    const orgId = await resolveOrgId()
-    if (!orgId) throw new Error('Organização não encontrada')
-    const perfis = await lerPerfis(orgId)
+    const { db } = await bancoDoProjeto()
+    const perfis = await lerPerfis(db)
     const norm = normalizar(url)
     const existente = perfis.find((p) => normalizar(p.url) === norm)
-    if (existente) { existente.freqDias = freqDias; await gravarPerfis(orgId, perfis); return { success: true, data: perfis } }
+    if (existente) { existente.freqDias = freqDias; await gravarPerfis(db, perfis); return { success: true, data: perfis } }
     const r = await buscarViraisPerfil(url, igCookie)
     if (!r.success) return { success: false, error: r.error }
     const agora = new Date().toISOString()
@@ -304,7 +300,7 @@ export async function salvarPerfilConteudo(url: string, igCookie = '', freqDias:
       sugestao = { comId: melhor.p.id, comHandle: melhor.p.handle, comNome: melhor.p.nome, score: melhor.score }
     }
     perfis.unshift(novo)
-    await gravarPerfis(orgId, perfis)
+    await gravarPerfis(db, perfis)
     return { success: true, data: perfis, novoId: novo.id, sugestao }
   } catch (e: any) {
     return { success: false, error: e.message }
@@ -313,9 +309,8 @@ export async function salvarPerfilConteudo(url: string, igCookie = '', freqDias:
 
 // Junta dois perfis no mesmo grupo (mesma pessoa).
 export async function agruparPerfis(id: string, comId: string): Promise<{ success: boolean; data: PerfilConteudo[] }> {
-  const orgId = await resolveOrgId()
-  if (!orgId) return { success: false, data: [] }
-  const perfis = await lerPerfis(orgId)
+  const { db } = await bancoDoProjeto()
+  const perfis = await lerPerfis(db)
   const a = perfis.find((p) => p.id === id), b = perfis.find((p) => p.id === comId)
   if (a && b) {
     const gid = b.grupoId || a.grupoId || b.id
@@ -323,36 +318,33 @@ export async function agruparPerfis(id: string, comId: string): Promise<{ succes
     const antigos = new Set([a.grupoId, b.grupoId, a.id, b.id].filter(Boolean) as string[])
     for (const p of perfis) if (p.grupoId && antigos.has(p.grupoId)) p.grupoId = gid
     a.grupoId = gid; b.grupoId = gid
-    await gravarPerfis(orgId, perfis)
+    await gravarPerfis(db, perfis)
   }
   return { success: true, data: perfis }
 }
 
 // Tira um perfil do grupo (volta a ser um card sozinho).
 export async function desagruparPerfil(id: string): Promise<{ success: boolean; data: PerfilConteudo[] }> {
-  const orgId = await resolveOrgId()
-  if (!orgId) return { success: false, data: [] }
-  const perfis = await lerPerfis(orgId)
+  const { db } = await bancoDoProjeto()
+  const perfis = await lerPerfis(db)
   const p = perfis.find((x) => x.id === id)
-  if (p) { delete p.grupoId; await gravarPerfis(orgId, perfis) }
-  await gravarPerfis(orgId, perfis)
+  if (p) { delete p.grupoId; await gravarPerfis(db, perfis) }
+  await gravarPerfis(db, perfis)
   return { success: true, data: perfis }
 }
 
 export async function removerPerfilConteudo(id: string): Promise<{ success: boolean; data: PerfilConteudo[] }> {
-  const orgId = await resolveOrgId()
-  if (!orgId) return { success: false, data: [] }
-  const perfis = (await lerPerfis(orgId)).filter((p) => p.id !== id)
-  await gravarPerfis(orgId, perfis)
+  const { db } = await bancoDoProjeto()
+  const perfis = (await lerPerfis(db)).filter((p) => p.id !== id)
+  await gravarPerfis(db, perfis)
   return { success: true, data: perfis }
 }
 
 // Re-puxa os virais de um perfil salvo e atualiza o cache.
 export async function atualizarViraisPerfil(id: string, igCookie = ''): Promise<{ success: boolean; perfil?: PerfilConteudo; error?: string }> {
   try {
-    const orgId = await resolveOrgId()
-    if (!orgId) throw new Error('Organização não encontrada')
-    const perfis = await lerPerfis(orgId)
+    const { db } = await bancoDoProjeto()
+    const perfis = await lerPerfis(db)
     const p = perfis.find((x) => x.id === id)
     if (!p) return { success: false, error: 'Perfil não encontrado.' }
     const r = await buscarViraisPerfil(p.url, igCookie)
@@ -360,7 +352,7 @@ export async function atualizarViraisPerfil(id: string, igCookie = ''): Promise<
     p.virais = r.videos.slice(0, 60)
     if (r.perfil) { p.nome = r.perfil.nome ?? p.nome; p.bio = r.perfil.bio ?? p.bio; p.link = r.perfil.link ?? p.link }
     p.ultimaBusca = new Date().toISOString()
-    await gravarPerfis(orgId, perfis)
+    await gravarPerfis(db, perfis)
     return { success: true, perfil: p }
   } catch (e: any) {
     return { success: false, error: e.message }

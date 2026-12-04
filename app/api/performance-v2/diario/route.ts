@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 import { subDays, format } from 'date-fns'
 import { toZonedTime } from 'date-fns-tz'
 import { criarResolvedor, casaChave } from '@/lib/meta-chave'
@@ -21,6 +21,7 @@ const STATUS_RECEITA = ['approved', 'reclamada', 'refunded', 'chargeback']
  */
 export async function GET(req: NextRequest) {
   try {
+    const { db } = await bancoDoProjeto()
     const chave = req.nextUrl.searchParams.get('chave') || ''
     const janela = Math.max(1, Math.min(30, Number(req.nextUrl.searchParams.get('janela')) || 7))
     const [codigo] = chave.split('|')
@@ -52,9 +53,9 @@ export async function GET(req: NextRequest) {
     type V = { sck: string | null; valor: number; valor_liquido: number | null; data: string; criativo: string | null }
 
     const [gastos, vendas] = await Promise.all([
-      fetchAll<G>((f, t) => supabaseAdmin.from('gastos').select('valor_gasto, data, campaign_name, ad_name, criativo')
+      fetchAll<G>((f, t) => db.from('gastos').select('valor_gasto, data, campaign_name, ad_name, criativo')
         .not('ad_id', 'is', null).eq('criativo', codigo).gte('data', desdeGasto).lte('data', hoje).range(f, t)),
-      fetchAll<V>((f, t) => supabaseAdmin.from('vendas').select('sck, valor, valor_liquido, data, criativo')
+      fetchAll<V>((f, t) => db.from('vendas').select('sck, valor, valor_liquido, data, criativo')
         .in('status', STATUS_RECEITA).not('transaction_id', 'like', 'manual_%').eq('criativo', codigo)
         .gte('data', `${inicio}T00:00:00-03:00`).lte('data', `${hoje}T23:59:59.999-03:00`).range(f, t)),
     ])

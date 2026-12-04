@@ -1,7 +1,6 @@
 'use server'
 
-import { supabaseAdmin } from '@/lib/supabase'
-import { resolveOrgId } from '@/lib/resolve-org'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 import { enviarWhatsapp } from '@/lib/whatsapp-send'
 import { EVOLUTION_APIKEY } from '@/lib/whatsapp'
 
@@ -18,7 +17,8 @@ export interface AlertaLog {
 
 export async function listarAlertas(limite = 40) {
   try {
-    const { data, error } = await supabaseAdmin
+    const { db } = await bancoDoProjeto()
+    const { data, error } = await db
       .from('alertas_log')
       .select('id, tipo, titulo, mensagem, severidade, enviado_whatsapp, visto, criado_em')
       .order('criado_em', { ascending: false }).limit(limite)
@@ -31,7 +31,8 @@ export async function listarAlertas(limite = 40) {
 
 export async function marcarAlertasVistos(ids?: string[]) {
   try {
-    let q = supabaseAdmin.from('alertas_log').update({ visto: true }).eq('visto', false)
+    const { db } = await bancoDoProjeto()
+    let q = db.from('alertas_log').update({ visto: true }).eq('visto', false)
     if (ids && ids.length) q = q.in('id', ids)
     const { error } = await q
     if (error) throw error
@@ -52,8 +53,10 @@ export interface ConfigAlertas {
 
 const PADRAO: ConfigAlertas = { numeros: [], ativo: false, ctrDrop: 0.25, cpmRise: 0.30, minImpr: 1000, anomaliaPct: 0.5 }
 
+// Configurações de alerta do PROJETO ATIVO.
 async function lerJson(chave: string): Promise<any | null> {
-  const { data } = await supabaseAdmin.from('configuracoes').select('valor').eq('chave', chave).maybeSingle()
+  const { db } = await bancoDoProjeto()
+  const { data } = await db.from('configuracoes').select('valor').eq('chave', chave).maybeSingle()
   if (!data?.valor) return null
   try { return typeof data.valor === 'string' ? JSON.parse(data.valor) : data.valor } catch { return null }
 }
@@ -80,8 +83,7 @@ export async function getConfigAlertas(): Promise<{ success: boolean; data: Conf
 
 export async function salvarConfigAlertas(cfg: ConfigAlertas) {
   try {
-    const orgId = await resolveOrgId()
-    if (!orgId) throw new Error('Organização não encontrada')
+    const { db } = await bancoDoProjeto()
     const numeros = (cfg.numeros ?? []).map((n) => String(n).replace(/\D/g, '')).filter((n) => n.length >= 8)
     const whats = { numeros, ativo: !!cfg.ativo }
     const conf = {
@@ -91,11 +93,11 @@ export async function salvarConfigAlertas(cfg: ConfigAlertas) {
       anomaliaPct: Number(cfg.anomaliaPct) || PADRAO.anomaliaPct,
     }
     const now = new Date().toISOString()
-    const { error: e1 } = await supabaseAdmin.from('configuracoes').upsert(
-      { chave: 'alertas_whatsapp', valor: JSON.stringify(whats), org_id: orgId, updated_at: now }, { onConflict: 'chave' })
+    const { error: e1 } = await db.from('configuracoes').upsert(
+      { chave: 'alertas_whatsapp', valor: JSON.stringify(whats), updated_at: now }, { onConflict: 'chave' })
     if (e1) throw e1
-    const { error: e2 } = await supabaseAdmin.from('configuracoes').upsert(
-      { chave: 'alertas_config', valor: JSON.stringify(conf), org_id: orgId, updated_at: now }, { onConflict: 'chave' })
+    const { error: e2 } = await db.from('configuracoes').upsert(
+      { chave: 'alertas_config', valor: JSON.stringify(conf), updated_at: now }, { onConflict: 'chave' })
     if (e2) throw e2
     return { success: true }
   } catch (e: any) {

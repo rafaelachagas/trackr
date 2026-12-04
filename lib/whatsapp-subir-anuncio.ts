@@ -27,6 +27,7 @@ import { DONO_SAUDE } from '@/lib/whatsapp-saude'
 import { chamarLLM, extrairJSON } from '@/lib/llm'
 import { enviarPrintsRascunho } from '@/lib/whatsapp-prints-anuncio'
 import { gerarNomenclatura, parseBase, slug, limparHpid, FASE_CFG, type Fase } from '@/lib/nomenclatura'
+import { dbRafaela } from '@/lib/org-db'
 
 export const CHAVE_SUBIR = 'whatsapp_subir_anuncio'
 const DONO = DONO_SAUDE
@@ -112,7 +113,7 @@ interface Sessao {
 // ——— estado ————————————————————————————————————————————————————————————————
 
 async function lerSessao(): Promise<Sessao | null> {
-  const { data } = await supabaseAdmin.from('configuracoes').select('valor').eq('chave', CHAVE_SUBIR).maybeSingle()
+  const { data } = await dbRafaela.from('configuracoes').select('valor').eq('chave', CHAVE_SUBIR).maybeSingle()
   try {
     const v = typeof data?.valor === 'string' ? JSON.parse(data.valor) : data?.valor
     if (!v?.sessao) return null
@@ -129,7 +130,7 @@ async function salvarSessao(s: Sessao | null) {
   // configuracoes.org_id é NOT NULL: inserir chave nova sem ele falha calado.
   const { data: org } = await supabaseAdmin
     .from('organizations').select('id').order('created_at', { ascending: true }).limit(1).single()
-  const { error } = await supabaseAdmin.from('configuracoes').upsert(
+  const { error } = await dbRafaela.from('configuracoes').upsert(
     { chave: CHAVE_SUBIR, valor: JSON.stringify({ sessao: s }), org_id: org?.id, updated_at: new Date().toISOString() },
     { onConflict: 'chave' },
   )
@@ -150,7 +151,7 @@ const responder = (t: string) => enviarTexto(DONO, t)
 // ——— Meta ——————————————————————————————————————————————————————————————————
 
 async function token(): Promise<string> {
-  const { data } = await supabaseAdmin.from('configuracoes').select('valor').eq('chave', 'meta_access_token').maybeSingle()
+  const { data } = await dbRafaela.from('configuracoes').select('valor').eq('chave', 'meta_access_token').maybeSingle()
   const t = data?.valor?.toString().trim()
   if (!t) throw new Error('token da Meta não configurado (Fontes de dados › Contas de anúncio)')
   return t

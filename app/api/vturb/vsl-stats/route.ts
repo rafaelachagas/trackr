@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 import { VTURB_ANALYTICS_BASE, vturbHeaders } from '@/lib/vturb'
 import { toZonedTime } from 'date-fns-tz'
 import { subDays, format } from 'date-fns'
@@ -87,9 +87,10 @@ export async function GET(request: NextRequest) {
   const queryKey = sp.get('query_key') || 'utm_source'
 
   // Chave VTurb + VSL
+  const { db } = await bancoDoProjeto()
   const [{ data: cfg }, { data: vsl }] = await Promise.all([
-    supabaseAdmin.from('configuracoes').select('valor').eq('chave', 'vturb_api_key').maybeSingle(),
-    supabaseAdmin.from('vsls').select('*').eq('id', vslId).maybeSingle(),
+    db.from('configuracoes').select('valor').eq('chave', 'vturb_api_key').maybeSingle(),
+    db.from('vsls').select('*').eq('id', vslId).maybeSingle(),
   ])
   const token = cfg?.valor?.toString().trim()
   if (!token) return NextResponse.json({ error: 'Chave VTurb não configurada.' }, { status: 400 })
@@ -179,7 +180,7 @@ export async function GET(request: NextRequest) {
   // 3) LP views + gasto da Meta (campanhas mapeadas; vazio = todas).
   let lpViews = 0, gasto = 0
   for (let off = 0; ; off += 1000) {
-    let q = supabaseAdmin
+    let q = db
       .from('gastos')
       .select('lp_views, valor_gasto, campaign_id')
       .gte('data', dInicio).lte('data', dFim)
@@ -208,7 +209,7 @@ export async function GET(request: NextRequest) {
     conversao: number | null
   } | null = null
   try {
-    const { data: funil } = await supabaseAdmin
+    const { data: funil } = await db
       .from('funis').select('nome, produto_front, upsells')
       .eq('vsl_id', vslId).limit(1).maybeSingle()
     const upsells: string[] = Array.isArray(funil?.upsells) ? funil.upsells : []
@@ -219,7 +220,7 @@ export async function GET(request: NextRequest) {
       const iniISO = `${dInicio}T00:00:00-03:00`
       const fimISO = `${dFim}T23:59:59.999-03:00`
       for (let off = 0; ; off += 1000) {
-        const { data, error } = await supabaseAdmin
+        const { data, error } = await db
           .from('vendas').select('produto, valor')
           .gte('data', iniISO).lte('data', fimISO)
           .eq('status', 'approved')

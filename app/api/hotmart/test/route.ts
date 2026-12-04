@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 
 const HOTMART_TOKEN_URL = 'https://api-sec-vlc.hotmart.com/security/oauth/token'
 
@@ -8,7 +8,8 @@ export async function GET() {
 
   try {
     steps.push('1. Buscando credenciais no banco...')
-    const { data: configs, error: dbError } = await supabaseAdmin
+    const { db } = await bancoDoProjeto()
+    const { data: configs, error: dbError } = await db
       .from('configuracoes')
       .select('chave, valor')
       .in('chave', ['hotmart_basic'])

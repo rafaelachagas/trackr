@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 
 // Chaves que não devem ser retornadas completas por segurança
 const CHAVES_SENSIVEIS = [
@@ -12,7 +12,8 @@ const CHAVES_SENSIVEIS = [
 ]
 
 export async function GET() {
-  const { data, error } = await supabaseAdmin
+  const { db } = await bancoDoProjeto()
+  const { data, error } = await db
     .from('configuracoes')
     .select('chave, valor, updated_at')
     .order('chave')
@@ -44,7 +45,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Chave é obrigatória' }, { status: 400 })
   }
 
-  const { error } = await supabaseAdmin
+  const { db } = await bancoDoProjeto()
+  const { error } = await db
     .from('configuracoes')
     .upsert({ chave, valor: valor ?? '' }, { onConflict: 'chave' })
 

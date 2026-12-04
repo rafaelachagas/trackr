@@ -33,12 +33,19 @@ export function spRangeISO(startStr: string, endStr: string): { desde: string; a
  */
 // SCK format: "iz-adv-vendas-f-fase02-pre-escala|cj01|ad12-nome-do-ad"
 
+// BLACK FRIDAY 2026: a Black recomeçou a numeração do zero (ad01-black…
+// ad59-black), então os códigos repetem os do perpétuo (ad51 perpétuo ×
+// ad51-black). Quando o código vem COLADO em "-black" (ad51-black-pre-escala,
+// tp-ad51-black-pre-escala, ad01-black-ca01-enseada-traffic) o criativo vira
+// "ad51-black" — um criativo distinto, que não soma no histórico do ad51.
+// "black" solto mais adiante no nome (ad02-caixinha-prolonga-a-black, da
+// Black 2025) não conta.
 export function extrairCriativo(texto: string | null | undefined): string | null {
   if (!texto) return null
   const partes = texto.split('|')
   const alvo = partes.length >= 3 ? partes[2] : texto
-  const match = alvo.match(/^(ad\d+)/i)
-  if (match) return match[1].toLowerCase()
+  const match = alvo.match(/^(ad\d+)(-black(?![a-z0-9]))?/i)
+  if (match) return (match[1] + (match[2] ? '-black' : '')).toLowerCase()
   return codigoDentroDoSlug(alvo.trim())
 }
 
@@ -52,7 +59,11 @@ export function extrairCriativo(texto: string | null | undefined): string | null
 // ("v3_...", "c023ad62-...") não entram aqui, então nada que já existia muda.
 function codigoDentroDoSlug(alvo: string): string | null {
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(alvo)) return null
-  const codigos = new Set(alvo.split('-').filter((p) => /^ad\d+$/.test(p)))
+  const pedacos = alvo.split('-')
+  const codigos = new Set<string>()
+  pedacos.forEach((p, i) => {
+    if (/^ad\d+$/.test(p)) codigos.add(pedacos[i + 1] === 'black' ? `${p}-black` : p)
+  })
   return codigos.size === 1 ? [...codigos][0] : null
 }
 

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 
 /**
  * Resumo fidedigno das vendas REAIS da Hotmart (não-manuais) num período.
@@ -10,13 +10,14 @@ import { supabaseAdmin } from '@/lib/supabase'
  */
 export async function GET(request: NextRequest) {
   try {
+    const { db } = await bancoDoProjeto()
     const dias = Math.min(parseInt(request.nextUrl.searchParams.get('dias') ?? '30') || 30, 365)
     const inicio = new Date(Date.now() - dias * 24 * 60 * 60 * 1000).toISOString()
 
     // Paginação estável (order by id) — sem isso o PostgREST repete/pula linhas.
     const rows: { transaction_id: string; valor: number; valor_liquido: number | null; buyer_email: string | null; tipo: string | null }[] = []
     for (let offset = 0; ; offset += 1000) {
-      const { data, error } = await supabaseAdmin
+      const { data, error } = await db
         .from('vendas')
         .select('transaction_id, valor, valor_liquido, buyer_email, tipo')
         .eq('status', 'approved')

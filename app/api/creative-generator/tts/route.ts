@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
 import { randomUUID } from 'crypto'
 import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
+import type { DbDaOrg } from '@/lib/org-db'
 import { BUCKET_CRIATIVOS, RAIZ_LOCUCAO } from '@/lib/criativos'
 
 // Locução por API (ElevenLabs). Recebe o roteiro, gera o MP3 e devolve o
@@ -29,8 +31,8 @@ export function textoParaVoz(roteiro: string): string {
     .trim()
 }
 
-async function lerConfig(chave: string): Promise<string> {
-  const { data } = await supabaseAdmin.from('configuracoes').select('valor').eq('chave', chave).maybeSingle()
+async function lerConfig(db: DbDaOrg, chave: string): Promise<string> {
+  const { data } = await db.from('configuracoes').select('valor').eq('chave', chave).maybeSingle()
   return data?.valor?.toString().trim() || ''
 }
 
@@ -43,9 +45,10 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: `roteiro longo demais (${fala.length} caracteres, máx. ${MAX_CARACTERES})` }, { status: 400 })
     }
 
-    const key = await lerConfig('elevenlabs_api_key') || process.env.ELEVENLABS_API_KEY || ''
+    const { db } = await bancoDoProjeto()
+    const key = await lerConfig(db, 'elevenlabs_api_key') || process.env.ELEVENLABS_API_KEY || ''
     if (!key) return NextResponse.json({ error: 'chave do ElevenLabs não configurada' }, { status: 400 })
-    const voz = String(vozId || '').trim() || await lerConfig('elevenlabs_voz_id')
+    const voz = String(vozId || '').trim() || await lerConfig(db, 'elevenlabs_voz_id')
     if (!voz) return NextResponse.json({ error: 'nenhuma voz escolhida' }, { status: 400 })
 
     const r = await fetch(`${EL}/text-to-speech/${encodeURIComponent(voz)}?output_format=mp3_44100_128`, {

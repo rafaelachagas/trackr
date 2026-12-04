@@ -6,6 +6,7 @@ import { getDashboardData } from '@/app/actions/dashboard'
 import { spRangeISO } from '@/lib/utils'
 import { GET as performanceV2 } from '@/app/api/performance-v2/route'
 import { GET as vendasBreakdown } from '@/app/api/dashboard/vendas-breakdown/route'
+import { dbRafaela } from '@/lib/org-db'
 
 // Servidor MCP (Streamable HTTP, sem estado) pra conectar a The Track no Claude
 // como "conector personalizado". URL: https://www.thetrack.com.br/api/mcp/<token>
@@ -129,7 +130,7 @@ async function executar(nome: string, args: any): Promise<unknown> {
 
 async function tokenValido(token: string) {
   if (!token || token.length < 20) return false
-  const { data } = await supabaseAdmin.from('configuracoes').select('valor').eq('chave', 'mcp_token').maybeSingle()
+  const { data } = await dbRafaela.from('configuracoes').select('valor').eq('chave', 'mcp_token').maybeSingle()
   return !!data?.valor && data.valor === token
 }
 

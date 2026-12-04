@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase'
 import { normalizarPagamento } from '@/lib/utils'
+import { dbRafaela } from '@/lib/org-db'
 
 // Backfill do método de pagamento das vendas ANTIGAS via API sales/history da
 // Hotmart (payment.type). Atualiza SÓ a coluna metodo_pagamento das vendas que
@@ -30,7 +31,7 @@ export async function POST(request: NextRequest) {
     const dias = Math.min(Math.max(parseInt(request.nextUrl.searchParams.get('dias') ?? '365', 10) || 365, 1), 1095)
     const maxPaginas = Math.min(Math.max(parseInt(request.nextUrl.searchParams.get('paginas') ?? '500', 10) || 500, 1), 2000)
 
-    const { data: configs } = await supabaseAdmin
+    const { data: configs } = await dbRafaela
       .from('configuracoes').select('chave, valor').in('chave', ['hotmart_basic'])
     const basicToken = configs?.find((c) => c.chave === 'hotmart_basic')?.valor
     if (!basicToken) return NextResponse.json({ error: 'Credenciais Hotmart não configuradas.' }, { status: 400 })
@@ -78,7 +79,7 @@ export async function POST(request: NextRequest) {
     for (const [metodo, txs] of porMetodo) {
       for (let i = 0; i < txs.length; i += 200) {
         const chunk = txs.slice(i, i + 200)
-        const { error, count } = await supabaseAdmin
+        const { error, count } = await dbRafaela
           .from('vendas')
           .update({ metodo_pagamento: metodo }, { count: 'exact' })
           .in('transaction_id', chunk)

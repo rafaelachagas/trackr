@@ -1,7 +1,8 @@
 'use server'
 
 import { supabaseAdmin } from '@/lib/supabase'
-import { resolveOrgId } from '@/lib/resolve-org'
+import { bancoDoProjeto } from '@/lib/org-ativa'
+import { dbDaOrg, type DbDaOrg } from '@/lib/org-db'
 import {
   aplicarLoteHistorico, scoreForca, frequenciaTroca,
   type HistRow, type ClassificacaoTeste,
@@ -27,10 +28,16 @@ function linhaParaDB(orgId: string, bibliotecaId: string, r: HistRow) {
   }
 }
 
-async function carregarMapa(bibliotecaId: string): Promise<Map<string, HistRow>> {
+// Multi-projeto: confere que a biblioteca (id vindo do navegador) é do projeto ativo.
+async function bibDoProjeto(db: DbDaOrg, bibliotecaId: string): Promise<boolean> {
+  const { data } = await db.from('rastreador_bibliotecas').select('id').eq('id', bibliotecaId).maybeSingle()
+  return !!data
+}
+
+async function carregarMapa(db: DbDaOrg, bibliotecaId: string): Promise<Map<string, HistRow>> {
   const map = new Map<string, HistRow>()
   for (let off = 0; ; off += 1000) {
-    const { data, error } = await supabaseAdmin
+    const { data, error } = await db
       .from('rastreador_criativos_hist').select(COLS_HIST)
       .eq('biblioteca_id', bibliotecaId).range(off, off + 999)
     if (error || !data || data.length === 0) break
@@ -40,10 +47,10 @@ async function carregarMapa(bibliotecaId: string): Promise<Map<string, HistRow>>
   return map
 }
 
-async function gravarDirty(orgId: string, bibliotecaId: string, map: Map<string, HistRow>) {
-  const dirty = [...map.values()].filter((r) => r._dirty).map((r) => linhaParaDB(orgId, bibliotecaId, r))
+async function gravarDirty(db: DbDaOrg, bibliotecaId: string, map: Map<string, HistRow>) {
+  const dirty = [...map.values()].filter((r) => r._dirty).map((r) => linhaParaDB(db.orgId, bibliotecaId, r))
   for (let i = 0; i < dirty.length; i += 500) {
-    const { error } = await supabaseAdmin
+    const { error } = await db
       .from('rastreador_criativos_hist')
       .upsert(dirty.slice(i, i + 500), { onConflict: 'biblioteca_id,ad_archive_id' })
     if (error) throw error
@@ -52,13 +59,17 @@ async function gravarDirty(orgId: string, bibliotecaId: string, map: Map<string,
 
 // Fold ao vivo: aplica UM lote novo de criativos (vindo de um pull) ao
 // histórico existente. Retorna o que saiu/entrou pra quem quiser alertar.
+// Também chamado pelo cron (sem sessão): o projeto vem da PRÓPRIA biblioteca,
+// não do projeto ativo — senão o cron gravaria tudo no projeto mais antigo.
 export async function foldHistoricoAoVivo(bibliotecaId: string, criativos: any[]) {
   try {
-    const orgId = await resolveOrgId()
-    if (!orgId) throw new Error('Organização não encontrada')
-    const map = await carregarMapa(bibliotecaId)
+    const { data: bib } = await supabaseAdmin
+      .from('rastreador_bibliotecas').select('org_id').eq('id', bibliotecaId).maybeSingle()
+    if (!bib?.org_id) throw new Error('Biblioteca não encontrada')
+    const db = dbDaOrg(bib.org_id)
+    const map = await carregarMapa(db, bibliotecaId)
     const delta = aplicarLoteHistorico(map, criativos ?? [], new Date().toISOString())
-    await gravarDirty(orgId, bibliotecaId, map)
+    await gravarDirty(db, bibliotecaId, map)
     return { success: true, ...delta }
   } catch (e: any) {
     return { success: false, error: e.message, removidos: [], novos: [], reativados: [] }
@@ -69,9 +80,10 @@ export async function foldHistoricoAoVivo(bibliotecaId: string, criativos: any[]
 // já salvos (ordem cronológica). Use pra popular o histórico da 1ª vez.
 export async function reconstruirHistorico(bibliotecaId: string) {
   try {
-    const orgId = await resolveOrgId()
-    if (!orgId) throw new Error('Organização não encontrada')
+    const { db } = await bancoDoProjeto()
+    if (!(await bibDoProjeto(db, bibliotecaId))) throw new Error('Biblioteca não encontrada')
 
+    // rastreador_snapshots não tem org_id (liga pela biblioteca, já conferida acima).
     const { data: snaps, error } = await supabaseAdmin
       .from('rastreador_snapshots').select('puxado_em, criativos')
       .eq('biblioteca_id', bibliotecaId).order('puxado_em', { ascending: true })
@@ -84,7 +96,7 @@ export async function reconstruirHistorico(bibliotecaId: string) {
     }
     // Marca tudo como dirty pra regravar do zero.
     for (const r of map.values()) r._dirty = true
-    await gravarDirty(orgId, bibliotecaId, map)
+    await gravarDirty(db, bibliotecaId, map)
     return { success: true, total: map.size }
   } catch (e: any) {
     return { success: false, error: e.message, total: 0 }
@@ -99,7 +111,8 @@ export interface CriativoHist extends HistRow {
 // ainda estiver vazio, pra funcionar de primeira sem passo manual).
 export async function listarCriativosHist(bibliotecaId: string) {
   try {
-    let { data, error } = await supabaseAdmin
+    const { db } = await bancoDoProjeto()
+    let { data, error } = await db
       .from('rastreador_criativos_hist')
       .select(COLS_HIST)
       .eq('biblioteca_id', bibliotecaId)
@@ -108,7 +121,7 @@ export async function listarCriativosHist(bibliotecaId: string) {
     if (error) throw error
     if (!data || data.length === 0) {
       await reconstruirHistorico(bibliotecaId)
-      const r2 = await supabaseAdmin
+      const r2 = await db
         .from('rastreador_criativos_hist').select(COLS_HIST)
         .eq('biblioteca_id', bibliotecaId).order('dias_no_ar', { ascending: false }).limit(500)
       data = r2.data as any
@@ -190,6 +203,9 @@ export interface PontoEscala {
 // mantém no ar ao longo do tempo (1 ponto por dia, último snapshot do dia).
 export async function serieEscala(bibliotecaId: string): Promise<{ success: boolean; data: PontoEscala[]; error?: string }> {
   try {
+    const { db } = await bancoDoProjeto()
+    if (!(await bibDoProjeto(db, bibliotecaId))) return { success: true, data: [] }
+    // rastreador_snapshots não tem org_id (liga pela biblioteca, já conferida acima).
     const { data, error } = await supabaseAdmin
       .from('rastreador_snapshots')
       .select('puxado_em, total, duplicacoes')
@@ -221,7 +237,8 @@ export interface LeituraTrafego { mes: string; visitas: number }  // mes: yyyy-M
 
 export async function listarTrafegoManual(bibliotecaId: string): Promise<{ success: boolean; data: LeituraTrafego[] }> {
   try {
-    const { data } = await supabaseAdmin.from('configuracoes').select('valor').eq('chave', `sw_trafego_${bibliotecaId}`).maybeSingle()
+    const { db } = await bancoDoProjeto()
+    const { data } = await db.from('configuracoes').select('valor').eq('chave', `sw_trafego_${bibliotecaId}`).maybeSingle()
     const arr = data?.valor ? JSON.parse(data.valor) : []
     return { success: true, data: Array.isArray(arr) ? arr : [] }
   } catch {
@@ -231,14 +248,13 @@ export async function listarTrafegoManual(bibliotecaId: string): Promise<{ succe
 
 export async function salvarTrafegoManual(bibliotecaId: string, mes: string, visitas: number): Promise<{ success: boolean; error?: string; data: LeituraTrafego[] }> {
   try {
-    const orgId = await resolveOrgId()
-    if (!orgId) throw new Error('Organização não encontrada')
+    const { db } = await bancoDoProjeto()
     if (!/^\d{4}-\d{2}$/.test(mes)) throw new Error('Mês inválido.')
     if (!(visitas > 0)) throw new Error('Informe o número de visitas.')
     const { data: atual } = await listarTrafegoManual(bibliotecaId)
     const novo = [...atual.filter((l) => l.mes !== mes), { mes, visitas }].sort((a, b) => a.mes.localeCompare(b.mes)).slice(-24)
-    const { error } = await supabaseAdmin.from('configuracoes').upsert(
-      { chave: `sw_trafego_${bibliotecaId}`, valor: JSON.stringify(novo), org_id: orgId, updated_at: new Date().toISOString() },
+    const { error } = await db.from('configuracoes').upsert(
+      { chave: `sw_trafego_${bibliotecaId}`, valor: JSON.stringify(novo), updated_at: new Date().toISOString() },
       { onConflict: 'chave' })
     if (error) throw error
     return { success: true, data: novo }
@@ -250,7 +266,8 @@ export async function salvarTrafegoManual(bibliotecaId: string, mes: string, vis
 // Grava o ângulo/resumo de um criativo (usado pela clusterização por IA).
 export async function salvarAngulo(bibliotecaId: string, adArchiveId: string, angulo: string, resumo: string | null, transcricaoHash: string | null) {
   try {
-    const { error } = await supabaseAdmin
+    const { db } = await bancoDoProjeto()
+    const { error } = await db
       .from('rastreador_criativos_hist')
       .update({ angulo, angulo_resumo: resumo, transcricao_hash: transcricaoHash, atualizado_em: new Date().toISOString() })
       .eq('biblioteca_id', bibliotecaId).eq('ad_archive_id', adArchiveId)

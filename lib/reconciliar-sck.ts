@@ -1,5 +1,6 @@
 import { supabaseAdmin } from '@/lib/supabase'
 import { extrairCriativo, extrairFase, extrairCampanha } from '@/lib/utils'
+import { dbRafaela } from '@/lib/org-db'
 
 const TOKEN_URL = 'https://api-sec-vlc.hotmart.com/security/oauth/token'
 const SALES_URL = 'https://developers.hotmart.com/payments/api/v1/sales/history'
@@ -43,7 +44,7 @@ async function getToken(basic: string): Promise<string> {
  */
 export async function buscarSckUnico(transactionId: string, timeoutMs = 8000, full = false): Promise<string | null> {
   try {
-    const { data: cfg } = await supabaseAdmin
+    const { data: cfg } = await dbRafaela
       .from('configuracoes')
       .select('valor')
       .eq('chave', 'hotmart_basic')
@@ -105,7 +106,7 @@ export async function reconciliarSck(opts: {
   endDate?: number
   maxPages?: number
 }): Promise<{ atualizadas: number; coletadas: number; pages: number; upsellsVinculados: number; erros?: string[] }> {
-  const { data: cfg } = await supabaseAdmin
+  const { data: cfg } = await dbRafaela
     .from('configuracoes')
     .select('valor')
     .eq('chave', 'hotmart_basic')
@@ -179,7 +180,7 @@ export async function reconciliarSck(opts: {
   const BLOCO = 200
   for (let i = 0; i < txs.length; i += BLOCO) {
     const bloco = txs.slice(i, i + BLOCO)
-    const { data: rows } = await supabaseAdmin
+    const { data: rows } = await dbRafaela
       .from('vendas')
       .select('transaction_id')
       .in('transaction_id', bloco)
@@ -190,7 +191,7 @@ export async function reconciliarSck(opts: {
     await Promise.all(
       rows.map(async (row) => {
         const sck = apiSck.get(row.transaction_id)!
-        const { error } = await supabaseAdmin
+        const { error } = await dbRafaela
           .from('vendas')
           .update({
             sck,
@@ -223,7 +224,7 @@ export async function reconciliarSck(opts: {
 }
 
 export async function preencherCriativoFaltante(startDate: number, endDate: number): Promise<number> {
-  const { data: rows } = await supabaseAdmin
+  const { data: rows } = await dbRafaela
     .from('vendas')
     .select('id, sck')
     .is('criativo', null)
@@ -236,14 +237,14 @@ export async function preencherCriativoFaltante(startDate: number, endDate: numb
   for (const r of rows ?? []) {
     const criativo = extrairCriativo(r.sck)
     if (!criativo) continue
-    const { error } = await supabaseAdmin.from('vendas').update({ criativo }).eq('id', r.id).is('criativo', null)
+    const { error } = await dbRafaela.from('vendas').update({ criativo }).eq('id', r.id).is('criativo', null)
     if (!error) n++
   }
   return n
 }
 
 async function vincularUpsellsSemSck(startDate: number, endDate: number): Promise<number> {
-  const { data: upsells } = await supabaseAdmin
+  const { data: upsells } = await dbRafaela
     .from('vendas')
     .select('id, buyer_email, data')
     .eq('tipo', 'upsell')
@@ -257,7 +258,7 @@ async function vincularUpsellsSemSck(startDate: number, endDate: number): Promis
   let vinculados = 0
   for (const up of upsells) {
     const janela = new Date(new Date(up.data).getTime() - 30 * 24 * 60 * 60 * 1000).toISOString()
-    const { data: front } = await supabaseAdmin
+    const { data: front } = await dbRafaela
       .from('vendas')
       .select('id, criativo, fase, campanha, sck, vsl')
       .eq('buyer_email', up.buyer_email)
@@ -270,7 +271,7 @@ async function vincularUpsellsSemSck(startDate: number, endDate: number): Promis
       .maybeSingle()
 
     if (front?.sck) {
-      const { error } = await supabaseAdmin
+      const { error } = await dbRafaela
         .from('vendas')
         .update({
           venda_front_id: front.id,

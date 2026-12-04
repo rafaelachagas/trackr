@@ -1,6 +1,6 @@
 'use server'
 
-import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 
 export interface SwipeItem {
   ad_archive_id: string
@@ -34,9 +34,10 @@ export async function buscarSwipe(filtros: {
 }) {
   try {
     const limite = Math.min(300, filtros.limite ?? 80)
+    const { db } = await bancoDoProjeto()
 
     // Bibliotecas (pra nome/nicho/oferta e filtro por nicho/oferta/pessoa).
-    const { data: bibs } = await supabaseAdmin
+    const { data: bibs } = await db
       .from('rastreador_bibliotecas')
       .select('id, page_id, page_name, nome_custom, nicho, oferta')
     const meta = new Map<string, any>()
@@ -52,7 +53,7 @@ export async function buscarSwipe(filtros: {
     if (bibIds.length === 0) return { success: true, data: [] as SwipeItem[] }
 
     // Criativos do histórico dessas bibliotecas.
-    let q = supabaseAdmin
+    let q = db
       .from('rastreador_criativos_hist')
       .select('ad_archive_id, biblioteca_id, headline, body, angulo, angulo_resumo, classificacao, dias_no_ar, status, snapshot_url, image_url, video_url, media_type')
       .in('biblioteca_id', bibIds)
@@ -70,7 +71,7 @@ export async function buscarSwipe(filtros: {
     const ids = lista.map((r: any) => r.ad_archive_id)
     const trans: Record<string, string> = {}
     for (let i = 0; i < ids.length; i += 200) {
-      const { data } = await supabaseAdmin
+      const { data } = await db
         .from('rastreador_transcricoes').select('ad_archive_id, texto').in('ad_archive_id', ids.slice(i, i + 200))
       for (const r of data ?? []) if (r.ad_archive_id && r.texto) trans[r.ad_archive_id] = r.texto
     }
@@ -78,12 +79,12 @@ export async function buscarSwipe(filtros: {
     // Se busca por texto, criativos sem match no headline/body mas com match na
     // transcrição também entram (busca separada limitada).
     if (termo) {
-      const { data: tHits } = await supabaseAdmin
+      const { data: tHits } = await db
         .from('rastreador_transcricoes').select('ad_archive_id, texto').ilike('texto', `%${termo}%`).limit(limite)
       const jaTem = new Set(lista.map((r: any) => r.ad_archive_id))
       const faltantes = (tHits ?? []).map((t) => t.ad_archive_id).filter((id) => id && !jaTem.has(id))
       if (faltantes.length) {
-        const { data: extra } = await supabaseAdmin
+        const { data: extra } = await db
           .from('rastreador_criativos_hist')
           .select('ad_archive_id, biblioteca_id, headline, body, angulo, angulo_resumo, classificacao, dias_no_ar, status, snapshot_url, image_url, video_url, media_type')
           .in('ad_archive_id', faltantes).in('biblioteca_id', bibIds)
@@ -121,7 +122,8 @@ export async function buscarSwipe(filtros: {
 // Lista de nichos/ofertas já cadastrados (pra montar os filtros na UI).
 export async function listarNichosOfertas() {
   try {
-    const { data } = await supabaseAdmin.from('rastreador_bibliotecas').select('nicho, oferta')
+    const { db } = await bancoDoProjeto()
+    const { data } = await db.from('rastreador_bibliotecas').select('nicho, oferta')
     const nichos = new Set<string>(), ofertas = new Set<string>()
     for (const r of data ?? []) {
       if (r.nicho?.trim()) nichos.add(r.nicho.trim())

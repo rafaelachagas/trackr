@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 
 const BASE = 'https://graph.facebook.com/v25.0'
 
@@ -19,12 +19,13 @@ export interface PreviewCriativo {
  * hora em vez de redirecionar.
  */
 export async function GET(req: NextRequest) {
+  const { db } = await bancoDoProjeto()
   const codigo = (req.nextUrl.searchParams.get('codigo') || '').trim().toLowerCase()
-  if (!/^ad\d+$/.test(codigo)) {
+  if (!/^ad\d+(-black)?$/.test(codigo)) {   // ad51 ou ad51-black (Black 2026)
     return NextResponse.json({ error: 'código inválido' }, { status: 400 })
   }
 
-  const { data: cfg } = await supabaseAdmin
+  const { data: cfg } = await db
     .from('configuracoes')
     .select('chave, valor')
     .in('chave', ['meta_access_token', 'meta_ad_account_ids', 'meta_ad_account_id'])

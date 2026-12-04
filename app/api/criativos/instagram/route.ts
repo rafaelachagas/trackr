@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 
 const BASE = 'https://graph.facebook.com/v25.0'
 
@@ -10,15 +10,16 @@ const BASE = 'https://graph.facebook.com/v25.0'
  * a Performance por Criativo v2 está puxando o anúncio certo. Nada é cadastrado.
  */
 export async function GET(req: NextRequest) {
+  const { db } = await bancoDoProjeto()
   const adName = (req.nextUrl.searchParams.get('ad_name') || '').trim()
   const codigoParam = (req.nextUrl.searchParams.get('codigo') || '').trim().toLowerCase()
   // O código (ad11) é a base do filtro barato na Meta. Vem do param ou do ad_name.
   const codigo = (codigoParam || (adName.match(/(ad\d+)/i)?.[1] ?? '')).toLowerCase()
-  if (!/^ad\d+$/.test(codigo)) {
+  if (!/^ad\d+(-black)?$/.test(codigo)) {   // ad51 ou ad51-black (Black 2026)
     return NextResponse.json({ error: 'código inválido' }, { status: 400 })
   }
 
-  const { data: cfg } = await supabaseAdmin
+  const { data: cfg } = await db
     .from('configuracoes')
     .select('chave, valor')
     .in('chave', ['meta_access_token', 'meta_ad_account_ids', 'meta_ad_account_id'])

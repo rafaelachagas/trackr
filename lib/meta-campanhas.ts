@@ -15,6 +15,8 @@
 // "sem campanha".
 
 import { supabaseAdmin } from '@/lib/supabase'
+import type { DbDaOrg } from '@/lib/org-db'
+import { dbPadrao } from '@/lib/org-ativa'
 import { resolverFatoresGasto } from '@/lib/meta-fatores'
 import { criarResolvedor, chaveDoAnuncio, campanhaToken, faseToken } from '@/lib/meta-chave'
 import { extrairCriativo } from '@/lib/utils'
@@ -70,8 +72,14 @@ export interface ResultadoMeta {
 
 export interface MetaCfg { token: string; contas: string[]; configMap: Record<string, string> }
 
-export async function carregarMetaCfg(): Promise<MetaCfg | null> {
-  const { data } = await supabaseAdmin
+// Multi-projeto: telas/API do usuário passam `db` (bancoDoProjeto) pra ler o
+// token/contas do PROJETO ATIVO. Sem `db` (cron/WhatsApp/censura) segue como
+// antes: sem sessão = Rafaela (dbPadrao); com sessão = projeto ativo.
+type Banco = Pick<DbDaOrg, 'from'>
+
+export async function carregarMetaCfg(dbIn?: Banco): Promise<MetaCfg | null> {
+  const db = dbIn ?? await dbPadrao()
+  const { data } = await db
     .from('configuracoes').select('chave, valor')
     .in('chave', ['meta_access_token', 'meta_ad_account_ids', 'meta_ad_account_id', 'usd_brl_rate', 'meta_imposto_pct'])
   const configMap = Object.fromEntries((data ?? []).map((c) => [c.chave, c.valor])) as Record<string, string>
@@ -150,8 +158,9 @@ const CAMPOS_OBJETO: Record<Exclude<Nivel, 'conta'>, { edge: string; fields: str
 type Agg = { gasto: number; impressoes: number; cliques: number; ic: number; vendas: number; upsells: number; receita: number; receita_upsell: number }
 const aggVazio = (): Agg => ({ gasto: 0, impressoes: 0, cliques: 0, ic: 0, vendas: 0, upsells: 0, receita: 0, receita_upsell: 0 })
 
-export async function listarMeta(nivel: Nivel, ini: string, fim: string, produto?: string | null): Promise<ResultadoMeta> {
-  const cfg = await carregarMetaCfg()
+export async function listarMeta(nivel: Nivel, ini: string, fim: string, produto?: string | null, dbIn?: Banco): Promise<ResultadoMeta> {
+  const db = dbIn ?? await dbPadrao()
+  const cfg = await carregarMetaCfg(db)
   if (!cfg) throw new Error('Meta Ads não configurado.')
   const { token, contas, configMap } = cfg
   const { fatores } = await resolverFatoresGasto(token, contas, configMap)
@@ -198,7 +207,7 @@ export async function listarMeta(nivel: Nivel, ini: string, fim: string, produto
 
   // Vendas de anúncio no período (bordas do dia em SP).
   const todasVendas = await fetchAll<{ criativo: string; sck: string | null; valor: number; valor_liquido: number | null; tipo: string | null; produto: string | null }>((f, t) =>
-    supabaseAdmin.from('vendas')
+    db.from('vendas')
       .select('criativo, sck, valor, valor_liquido, tipo, produto')
       .in('status', STATUS_RECEITA)
       .not('transaction_id', 'like', 'manual_%')
@@ -332,12 +341,12 @@ export interface LogCampanha {
   para: string | number
 }
 
-export async function alterarObjeto(id: string, alt: Alteracao, por: string | null): Promise<{ ok: true; log: LogCampanha }> {
+export async function alterarObjeto(id: string, alt: Alteracao, por: string | null, db?: DbDaOrg): Promise<{ ok: true; log: LogCampanha }> {
   if (!/^\d+$/.test(id)) throw new Error('id inválido')
   const nivel: Nivel = alt.nivel ?? 'campanha'
   if (nivel === 'conta') throw new Error('Conta não pode ser alterada por aqui.')
   if (alt.acao === 'orcamento' && nivel === 'anuncio') throw new Error('Anúncio não tem orçamento.')
-  const cfg = await carregarMetaCfg()
+  const cfg = await carregarMetaCfg(db)
   if (!cfg) throw new Error('Meta Ads não configurado.')
   const { token } = cfg
 
@@ -374,12 +383,13 @@ export async function alterarObjeto(id: string, alt: Alteracao, por: string | nu
   if (j.error) throw new Error(j.error.error_user_msg || j.error.message)
 
   const log: LogCampanha = { em: new Date().toISOString(), por, nivel, campanha_id: id, campanha: atual.name, acao: alt.acao, de, para }
-  await registrarLog(log)
+  await registrarLog(log, db)
   return { ok: true, log }
 }
 
-export async function lerLog(): Promise<LogCampanha[]> {
-  const { data } = await supabaseAdmin.from('configuracoes').select('valor').eq('chave', LOG_CHAVE).maybeSingle()
+export async function lerLog(dbIn?: Banco): Promise<LogCampanha[]> {
+  const db = dbIn ?? await dbPadrao()
+  const { data } = await db.from('configuracoes').select('valor').eq('chave', LOG_CHAVE).maybeSingle()
   try {
     const v = typeof data?.valor === 'string' ? JSON.parse(data.valor) : data?.valor
     return Array.isArray(v) ? v : []
@@ -388,14 +398,14 @@ export async function lerLog(): Promise<LogCampanha[]> {
   }
 }
 
-async function registrarLog(item: LogCampanha) {
+async function registrarLog(item: LogCampanha, db?: DbDaOrg) {
   try {
-    const log = [item, ...(await lerLog())].slice(0, LOG_MAX)
-    // configuracoes.org_id é NOT NULL: inserir chave nova sem ele falha calado.
-    const { data: org } = await supabaseAdmin
-      .from('organizations').select('id').order('created_at', { ascending: true }).limit(1).single()
-    const { error } = await supabaseAdmin.from('configuracoes').upsert(
-      { chave: LOG_CHAVE, valor: JSON.stringify(log), org_id: org?.id, updated_at: new Date().toISOString() },
+    const log = [item, ...(await lerLog(db))].slice(0, LOG_MAX)
+    // Projeto ativo (ou Rafaela, sem sessão): o wrapper põe org_id e o
+    // conflito vira 'org_id,chave'.
+    const banco = db ?? await dbPadrao()
+    const { error } = await banco.from('configuracoes').upsert(
+      { chave: LOG_CHAVE, valor: JSON.stringify(log), updated_at: new Date().toISOString() },
       { onConflict: 'chave' },
     )
     if (error) console.error('[campanhas] log não salvo:', error.message)

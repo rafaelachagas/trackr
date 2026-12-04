@@ -1,7 +1,7 @@
 'use server'
 
 import { supabaseAdmin } from '@/lib/supabase'
-import { resolveOrgId } from '@/lib/resolve-org'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 import { foldHistoricoAoVivo } from '@/app/actions/rastreador-intel'
 import { registrarAlerta } from '@/lib/alertas'
 
@@ -32,7 +32,8 @@ export async function atualizarBiblioteca(
     if ('nicho' in campos) patch.nicho = campos.nicho?.toString().trim() || null
     if ('oferta' in campos) patch.oferta = campos.oferta?.toString().trim() || null
     if ('landing_url' in campos) patch.landing_url = campos.landing_url?.toString().trim() || null
-    const { error } = await supabaseAdmin.from('rastreador_bibliotecas').update(patch).eq('id', id)
+    const { db } = await bancoDoProjeto()
+    const { error } = await db.from('rastreador_bibliotecas').update(patch).eq('id', id)
     if (error) throw error
     return { success: true }
   } catch (e: any) {
@@ -42,20 +43,18 @@ export async function atualizarBiblioteca(
 
 export async function listarBibliotecas() {
   try {
+    const { db, orgId } = await bancoDoProjeto()
     // Migração única: bibliotecas sem agendamento passam a puxar todo dia.
     try {
-      const orgId = await resolveOrgId()
-      if (orgId) {
-        const flag = await supabaseAdmin.from('configuracoes').select('valor').eq('chave', `rastreador_freq_migrado_${orgId}`).maybeSingle()
-        if (!flag.data?.valor) {
-          await supabaseAdmin.from('rastreador_bibliotecas').update({ freq_dias: 1 }).eq('org_id', orgId).is('freq_dias', null)
-          await supabaseAdmin.from('configuracoes').upsert(
-            { chave: `rastreador_freq_migrado_${orgId}`, valor: '1', org_id: orgId, updated_at: new Date().toISOString() },
-            { onConflict: 'chave' })
-        }
+      const flag = await db.from('configuracoes').select('valor').eq('chave', `rastreador_freq_migrado_${orgId}`).maybeSingle()
+      if (!flag.data?.valor) {
+        await db.from('rastreador_bibliotecas').update({ freq_dias: 1 }).is('freq_dias', null)
+        await db.from('configuracoes').upsert(
+          { chave: `rastreador_freq_migrado_${orgId}`, valor: '1', updated_at: new Date().toISOString() },
+          { onConflict: 'chave' })
       }
     } catch { /* best-effort */ }
-    const { data, error } = await supabaseAdmin
+    const { data, error } = await db
       .from('rastreador_bibliotecas')
       .select('*')
       .order('created_at', { ascending: false })
@@ -68,12 +67,11 @@ export async function listarBibliotecas() {
 
 export async function salvarBiblioteca(pageId: string, pageName: string | null, link: string | null, freqDias: number | null) {
   try {
-    const orgId = await resolveOrgId()
-    if (!orgId) throw new Error('Organização não encontrada')
-    const { error } = await supabaseAdmin
+    const { db } = await bancoDoProjeto()
+    const { error } = await db
       .from('rastreador_bibliotecas')
       .upsert(
-        { org_id: orgId, page_id: pageId, page_name: pageName, link, freq_dias: freqDias, ativo: true },
+        { page_id: pageId, page_name: pageName, link, freq_dias: freqDias, ativo: true },
         { onConflict: 'org_id,page_id' }
       )
     if (error) throw error
@@ -85,7 +83,8 @@ export async function salvarBiblioteca(pageId: string, pageName: string | null, 
 
 export async function definirAgendamento(id: string, freqDias: number | null) {
   try {
-    const { error } = await supabaseAdmin
+    const { db } = await bancoDoProjeto()
+    const { error } = await db
       .from('rastreador_bibliotecas').update({ freq_dias: freqDias }).eq('id', id)
     if (error) throw error
     return { success: true }
@@ -104,16 +103,16 @@ export async function salvarSnapshot(
   criativos: any[]
 ) {
   try {
-    const orgId = await resolveOrgId()
-    if (!orgId) throw new Error('Organização não encontrada')
-    const { data: bib } = await supabaseAdmin
+    const { db, orgId } = await bancoDoProjeto()
+    const { data: bib } = await db
       .from('rastreador_bibliotecas')
       .select('id, page_name, nome_custom, page_id')
-      .eq('org_id', orgId).eq('page_id', pageId)
+      .eq('page_id', pageId)
       .maybeSingle()
     if (!bib) return { success: true, naoSalva: true }
 
-    // Snapshot anterior (pra detectar anúncios NOVOS).
+    // Snapshot anterior (pra detectar anúncios NOVOS). rastreador_snapshots não
+    // tem org_id: liga pela biblioteca, que já é do projeto ativo (busca acima).
     const { data: anterior } = await supabaseAdmin
       .from('rastreador_snapshots').select('criativos')
       .eq('biblioteca_id', bib.id).order('puxado_em', { ascending: false }).limit(1).maybeSingle()
@@ -137,7 +136,7 @@ export async function salvarSnapshot(
     const nomeDoScrape = (criativos ?? []).map((c: any) => c?.page_name).find((n: any) => n && String(n).trim())
     const patch: Record<string, any> = { ultima_puxada: new Date().toISOString() }
     if (!bib.page_name && nomeDoScrape) patch.page_name = nomeDoScrape
-    await supabaseAdmin.from('rastreador_bibliotecas').update(patch).eq('id', bib.id)
+    await db.from('rastreador_bibliotecas').update(patch).eq('id', bib.id)
 
     // Mantém o histórico por criativo (dias no ar, variações, removidos).
     // Não deixa um erro aqui derrubar o salvamento do snapshot.
@@ -159,6 +158,10 @@ export interface SnapshotRastreador {
 
 export async function listarSnapshots(bibliotecaId: string) {
   try {
+    // Confere que a biblioteca é do projeto ativo (snapshots não têm org_id).
+    const { db } = await bancoDoProjeto()
+    const { data: bib } = await db.from('rastreador_bibliotecas').select('id').eq('id', bibliotecaId).maybeSingle()
+    if (!bib) return { success: true, data: [] as SnapshotRastreador[] }
     const { data, error } = await supabaseAdmin
       .from('rastreador_snapshots')
       .select('id, puxado_em, total, duplicacoes, idade_media, criativos')
@@ -174,7 +177,8 @@ export async function listarSnapshots(bibliotecaId: string) {
 
 export async function removerBiblioteca(id: string) {
   try {
-    const { error } = await supabaseAdmin.from('rastreador_bibliotecas').delete().eq('id', id)
+    const { db } = await bancoDoProjeto()
+    const { error } = await db.from('rastreador_bibliotecas').delete().eq('id', id)
     if (error) throw error
     return { success: true }
   } catch (e: any) {
@@ -185,11 +189,10 @@ export async function removerBiblioteca(id: string) {
 // Transcrições — cache por anúncio (ad_archive_id).
 export async function salvarTranscricao(adArchiveId: string, videoUrl: string | null, texto: string) {
   try {
-    const orgId = await resolveOrgId()
-    if (!orgId) throw new Error('Organização não encontrada')
-    const { error } = await supabaseAdmin
+    const { db } = await bancoDoProjeto()
+    const { error } = await db
       .from('rastreador_transcricoes')
-      .upsert({ org_id: orgId, ad_archive_id: adArchiveId, video_url: videoUrl, texto }, { onConflict: 'org_id,ad_archive_id' })
+      .upsert({ ad_archive_id: adArchiveId, video_url: videoUrl, texto }, { onConflict: 'org_id,ad_archive_id' })
     if (error) throw error
     return { success: true }
   } catch (e: any) {
@@ -211,7 +214,8 @@ export interface NovidadeRastreador {
 
 // Compara os ids do snapshot anterior com o atual; se surgiram anúncios novos
 // (e havia um snapshot anterior — não é a 1ª puxada), registra uma novidade.
-// Reexportável e chamado tanto no pull manual quanto no cron.
+// Reexportável e chamado tanto no pull manual quanto no cron — por isso recebe
+// o orgId explícito e grava com supabaseAdmin + org_id (não usa o projeto ativo).
 export async function registrarNovidade(
   orgId: string, bibliotecaId: string, pageName: string,
   anteriores: any[] | null, atuais: any[]
@@ -249,7 +253,8 @@ export async function registrarNovidade(
 
 export async function listarNovidades() {
   try {
-    const { data, error } = await supabaseAdmin
+    const { db } = await bancoDoProjeto()
+    const { data, error } = await db
       .from('rastreador_novidades')
       .select('id, biblioteca_id, page_name, qtd_novos, novos_ids, criado_em, visto')
       .order('criado_em', { ascending: false })
@@ -263,7 +268,8 @@ export async function listarNovidades() {
 
 export async function marcarNovidadesVistas(ids?: string[]) {
   try {
-    let q = supabaseAdmin.from('rastreador_novidades').update({ visto: true }).eq('visto', false)
+    const { db } = await bancoDoProjeto()
+    let q = db.from('rastreador_novidades').update({ visto: true }).eq('visto', false)
     if (ids && ids.length) q = q.in('id', ids)
     const { error } = await q
     if (error) throw error
@@ -276,7 +282,8 @@ export async function marcarNovidadesVistas(ids?: string[]) {
 export async function getTranscricoes(adIds: string[]) {
   try {
     if (!adIds.length) return { success: true, data: {} as Record<string, string> }
-    const { data, error } = await supabaseAdmin
+    const { db } = await bancoDoProjeto()
+    const { data, error } = await db
       .from('rastreador_transcricoes')
       .select('ad_archive_id, texto')
       .in('ad_archive_id', adIds)

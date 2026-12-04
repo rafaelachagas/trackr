@@ -1,16 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 import { getPeriodoDatas } from '@/lib/utils'
 import { PeriodoDashboard } from '@/types'
 
 export async function GET(request: NextRequest) {
+  const { db } = await bancoDoProjeto()
   const searchParams = request.nextUrl.searchParams
   const periodo = (searchParams.get('periodo') ?? '7d') as PeriodoDashboard
   const formato = searchParams.get('formato') ?? 'csv'
 
   const { inicio, fim } = getPeriodoDatas(periodo)
 
-  const { data: vendas, error } = await supabaseAdmin
+  const { data: vendas, error } = await db
     .from('vendas')
     .select('*')
     .eq('status', 'approved')

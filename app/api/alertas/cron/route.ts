@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { registrarAlerta } from '@/lib/alertas'
 import { toZonedTime } from 'date-fns-tz'
 import { subDays, format } from 'date-fns'
+import { dbRafaela } from '@/lib/org-db'
 
 // Vigia a performance DA NOSSA conta (só leitura de `gastos`) e dispara:
 //  - Fadiga de criativo: CTR caindo / CPM subindo vs a base recente.
@@ -18,7 +19,7 @@ const PADRAO: Cfg = { ctrDrop: 0.25, cpmRise: 0.30, minImpr: 1000, anomaliaPct: 
 
 async function lerConfig(): Promise<Cfg> {
   try {
-    const { data } = await supabaseAdmin.from('configuracoes').select('valor').eq('chave', 'alertas_config').maybeSingle()
+    const { data } = await dbRafaela.from('configuracoes').select('valor').eq('chave', 'alertas_config').maybeSingle()
     if (!data?.valor) return PADRAO
     const v = typeof data.valor === 'string' ? JSON.parse(data.valor) : data.valor
     return {
@@ -35,7 +36,7 @@ interface LinhaGasto { data: string; ad_id: string | null; ad_name: string | nul
 async function puxarGastos(dIni: string, dFim: string): Promise<LinhaGasto[]> {
   const linhas: LinhaGasto[] = []
   for (let off = 0; ; off += 1000) {
-    const { data, error } = await supabaseAdmin
+    const { data, error } = await dbRafaela
       .from('gastos')
       .select('data, ad_id, ad_name, impressions, clicks, valor_gasto')
       .gte('data', dIni).lte('data', dFim)

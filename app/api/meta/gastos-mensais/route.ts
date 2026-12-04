@@ -1,11 +1,12 @@
 import { NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 
 // Sem isso o Next cacheia a resposta (rota GET sem API dinâmica) e o card
 // "Gasto Mensal" fica mostrando número velho mesmo depois de sincronizar.
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
+  const { db } = await bancoDoProjeto()
   // Start of the month 2 months ago = 3 months total (e.g. April, May, June when today is June)
   const hoje = new Date()
   const dataInicio = new Date(Date.UTC(hoje.getUTCFullYear(), hoje.getUTCMonth() - 2, 1))
@@ -21,7 +22,7 @@ export async function GET() {
   const mapa: Record<string, number> = {}
 
   while (true) {
-    const { data, error } = await supabaseAdmin
+    const { data, error } = await db
       .from('gastos')
       .select('data, valor_gasto')
       .not('ad_id', 'is', null)

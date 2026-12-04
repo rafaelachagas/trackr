@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { RefreshCw, Search, X, Check, ChevronDown } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
+import { orgAtivaNoNavegador } from '@/lib/org-navegador'
 import { salvarContasAnuncio, desconectarContaMeta, salvarImpostoMeta, conectarMetaComToken } from '@/app/actions/meta'
 import { useDashboard } from '@/context/DashboardContext'
 
@@ -44,7 +45,9 @@ export default function ContasAnunciosPage() {
   async function carregar() {
     setLoading(true)
     try {
-      const { data: configs } = await supabase.from('configuracoes').select('*')
+      const orgId = await orgAtivaNoNavegador()
+      if (!orgId) return
+      const { data: configs } = await supabase.from('configuracoes').select('*').eq('org_id', orgId)
       if (configs) {
         configs.forEach(c => {
           if (c.chave === 'meta_access_token') setMetaAccessToken(c.valor || '')

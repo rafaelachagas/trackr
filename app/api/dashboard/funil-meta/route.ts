@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 import { formatInTimeZone } from 'date-fns-tz'
 import { spRangeISO } from '@/lib/utils'
 
@@ -38,6 +38,7 @@ async function fetchAll<T>(build: (from: number, to: number) => any): Promise<T[
 
 export async function GET(req: NextRequest) {
   try {
+    const { db } = await bancoDoProjeto()
     const sp = req.nextUrl.searchParams
     const dInicio = sp.get('d_inicio')
     const dFim = sp.get('d_fim')
@@ -49,7 +50,7 @@ export async function GET(req: NextRequest) {
     let checkoutsDisponivel = true
     let gastos: GastoRow[]
     const buildGastos = (cols: string) => (from: number, to: number) =>
-      supabaseAdmin.from('gastos').select(cols)
+      db.from('gastos').select(cols)
         .gte('data', dInicio).lte('data', dFim)
         .not('ad_id', 'is', null)
         .range(from, to)
@@ -73,7 +74,7 @@ export async function GET(req: NextRequest) {
     // checkout abandonado) — é a "venda iniciada" que não virou "aprovada".
     const NAO_PAGO = new Set(['expired', 'cancelled'])
     const vendas = await fetchAll<VendaRow>((from, to) =>
-      supabaseAdmin.from('vendas')
+      db.from('vendas')
         .select('status, data')
         .in('status', ['approved', 'refunded', 'chargeback', 'expired', 'cancelled'])
         .not('transaction_id', 'like', 'manual_%')

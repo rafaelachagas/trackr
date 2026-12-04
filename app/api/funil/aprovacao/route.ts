@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 
 // % de aprovação de pagamento do funil — via API sales/history da Hotmart
 // (o webhook NÃO recebe cartão recusado; a API recebe: recusa vira transação
@@ -34,13 +34,14 @@ interface Contagem { aprovadas: number; falhas: number }
 
 export async function GET(req: NextRequest) {
   try {
+    const { db } = await bancoDoProjeto()
     const sp = req.nextUrl.searchParams
     const funilId = sp.get('funil_id')
     const dInicio = sp.get('d_inicio')
     const dFim = sp.get('d_fim')
     if (!funilId || !dInicio || !dFim) return NextResponse.json({ error: 'parâmetros obrigatórios' }, { status: 400 })
 
-    const { data: funil } = await supabaseAdmin.from('funis').select('produto_front, orderbumps, upsells').eq('id', funilId).maybeSingle()
+    const { data: funil } = await db.from('funis').select('produto_front, orderbumps, upsells').eq('id', funilId).maybeSingle()
     if (!funil) return NextResponse.json({ error: 'Funil não encontrado' }, { status: 404 })
     const produtos = new Set<string>([
       funil.produto_front,
@@ -48,7 +49,7 @@ export async function GET(req: NextRequest) {
       ...(Array.isArray(funil.upsells) ? funil.upsells : []),
     ])
 
-    const { data: cfg } = await supabaseAdmin.from('configuracoes').select('valor').eq('chave', 'hotmart_basic').maybeSingle()
+    const { data: cfg } = await db.from('configuracoes').select('valor').eq('chave', 'hotmart_basic').maybeSingle()
     if (!cfg?.valor) return NextResponse.json({ error: 'API da Hotmart não configurada' }, { status: 400 })
 
     const tk = await fetch(`${TOKEN_URL}?grant_type=client_credentials`, {

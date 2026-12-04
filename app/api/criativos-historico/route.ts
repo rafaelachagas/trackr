@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 import { extrairCriativoCompleto } from '@/lib/utils'
 
 export interface HistoricoCriativo {
@@ -35,9 +35,10 @@ async function fetchAll<T>(build: (from: number, to: number) => any): Promise<T[
 // Sem filtro de data e sem filtro de "ativos": é o acumulado geral, incluindo
 // criativo já pausado.
 export async function GET() {
+  const { db } = await bancoDoProjeto()
   const [gastos, vendas] = await Promise.all([
     fetchAll<{ criativo: string; valor_gasto: number }>((from, to) =>
-      supabaseAdmin
+      db
         .from('gastos')
         .select('criativo, valor_gasto')
         .not('ad_id', 'is', null)
@@ -45,7 +46,7 @@ export async function GET() {
         .range(from, to)
     ),
     fetchAll<{ criativo: string; sck: string | null; valor: number; valor_liquido: number | null }>((from, to) =>
-      supabaseAdmin
+      db
         .from('vendas')
         .select('criativo, sck, valor, valor_liquido')
         .eq('status', 'approved')

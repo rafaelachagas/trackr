@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase'
+import { dbRafaela } from '@/lib/org-db'
 
 export async function POST(req: Request) {
   try {
@@ -9,7 +10,7 @@ export async function POST(req: Request) {
     const hottokRecebido = req.headers.get('x-hotmart-hottok') || payload.hottok
     
     // Checar o hottok do DB
-    const { data: config } = await supabaseAdmin
+    const { data: config } = await dbRafaela
       .from('configuracoes')
       .select('valor')
       .eq('chave', 'hotmart_hottok')
@@ -40,7 +41,7 @@ export async function POST(req: Request) {
 
       // Verificar se o produto é front ou upsell no DB
       let tipo = 'front'
-      const { data: prod } = await supabaseAdmin
+      const { data: prod } = await dbRafaela
         .from('produtos_mapeamento')
         .select('tipo')
         .eq('nome_produto', productName)
@@ -48,7 +49,7 @@ export async function POST(req: Request) {
         
       if (prod) tipo = prod.tipo
 
-      await supabaseAdmin.from('vendas').insert({
+      await dbRafaela.from('vendas').insert({
         transaction_id: transactionId.toString(),
         data: new Date().toISOString(),
         valor: valorDecimal,

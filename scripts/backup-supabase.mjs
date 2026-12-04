@@ -11,14 +11,13 @@ import path from 'path'
 const env = Object.fromEntries(fs.readFileSync('.env.local','utf8').split(/\r?\n/).filter(l=>l.includes('=')).map(l=>{const i=l.indexOf('=');return [l.slice(0,i).trim(), l.slice(i+1).trim()]}))
 const sb = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY)
 
-const TABELAS = [
-  'organizations', 'organization_members', 'organization_invites', 'subscriptions',
-  'vendas', 'gastos', 'vsls', 'configuracoes', 'produtos_mapeamento', 'criativos',
-  'alertas_log', 'simulacoes_funil', 'performance_criativo_snapshot', 'rastreador_snapshots',
-  'rastreador_bibliotecas', 'rastreador_copy_ger', 'rastreador_criativos_hist',
-  'rastreador_novidades', 'rastreador_paginas_hist', 'rastreador_radar_achados',
-  'rastreador_radar_termos', 'rastreador_transcricoes',
-]
+// Descobre TODAS as tabelas expostas pelo PostgREST (antes era uma lista fixa
+// que ficou velha: tabelas novas — censura, whatsapp, funis — não entravam).
+const schema = await fetch(env.NEXT_PUBLIC_SUPABASE_URL + '/rest/v1/', {
+  headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, Authorization: 'Bearer ' + env.SUPABASE_SERVICE_ROLE_KEY, Accept: 'application/openapi+json' },
+}).then((r) => r.json())
+const DEFS = schema.definitions ?? {}
+const TABELAS = Object.keys(DEFS).sort()
 
 const stamp = process.argv[2] || 'backup'
 const dir = path.join('backups', stamp)
@@ -30,7 +29,7 @@ for (const t of TABELAS) {
   let offset = 0
   let erro = null
   while (true) {
-    const { data, error } = await sb.from(t).select('*').range(offset, offset + 999)
+    const { data, error } = await (DEFS[t]?.properties?.id ? sb.from(t).select('*').order('id') : sb.from(t).select('*')).range(offset, offset + 999)
     if (error) { erro = error.message; break }
     if (!data || data.length === 0) break
     todas.push(...data)

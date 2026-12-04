@@ -6,9 +6,10 @@ import {
   CONFIG_KEY, DEFAULT_WPP_CONFIG, parseWppConfig, WppConfig,
   EVOLUTION_URL, EVOLUTION_INSTANCE, EVOLUTION_APIKEY,
 } from '@/lib/whatsapp'
+import { dbRafaela } from '@/lib/org-db'
 
 export async function getWhatsappConfig(): Promise<WppConfig> {
-  const { data } = await supabaseAdmin
+  const { data } = await dbRafaela
     .from('configuracoes')
     .select('valor')
     .eq('chave', CONFIG_KEY)
@@ -44,7 +45,7 @@ export async function saveWhatsappConfig(config: WppConfig): Promise<{ success: 
   // configuracoes.org_id é NOT NULL — resolve a org de quem está logado.
   const orgId = await resolveOrgId()
 
-  const { error } = await supabaseAdmin
+  const { error } = await dbRafaela
     .from('configuracoes')
     .upsert({ chave: CONFIG_KEY, valor: JSON.stringify(limpo), org_id: orgId }, { onConflict: 'chave' })
   if (error) return { success: false, error: error.message }

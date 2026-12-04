@@ -91,8 +91,19 @@ vice-versa, é sinal de que a tarefa está no lugar errado. Pare e pergunte.
      `ad38-black-pre-escala` de ad38 FASE01 `ad38-black`). O cron de
      reconciliação também preenche `criativo` em vendas que têm sck mas
      ficaram sem criativo (`preencherCriativoFaltante`).
+   - **Black 2026 = criativo distinto (`adNN-black`, 23/11/2026):** a Black
+     recomeçou a numeração (ad01-black…ad59-black), repetindo os códigos do
+     perpétuo. Quando o código vem COLADO em `-black` no nome do anúncio ou no
+     sck (`ad51-black-pre-escala`, `tp-ad51-black-pre-escala`, `ad35-black`),
+     `extrairCriativo` devolve `ad51-black`, e não `ad51` — assim a Black não
+     soma no histórico do criativo antigo. "black" solto mais adiante
+     (`ad02-caixinha-prolonga-a-black`, Black 2025) não conta. As linhas já
+     gravadas em `gastos.criativo` e `vendas.criativo` foram corrigidas na mesma
+     data (599 de gasto, 428 de venda). O `performance_criativo_snapshot`, que
+     é INSERT-only, ficou com as chaves antigas nos dias já congelados.
    - A fase (FASE01/02/03) já distingue os "3 níveis" de escala do anúncio
-     (ex: FASE01 = escala, FASE02 = Pré Escala) — isso vem do nome da
+     (FASE01 = teste, FASE02 = pré-escala, FASE03 = escala — ver os sck
+     `...-fase02-pre-escala-...` e `...-fase03-escala-...`) — isso vem do nome da
      campanha na Meta / do primeiro segmento do sck, não é um bug, é assim
      que a Rafaela nomeia as campanhas.
    - **Importação manual (Lançamento)** guarda `criativo` como o SLUG

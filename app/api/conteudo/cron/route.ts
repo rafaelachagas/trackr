@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase'
 import { buscarViraisPerfil } from '@/app/actions/conteudo'
+import { dbRafaela } from '@/lib/org-db'
 
 // Re-puxa automaticamente os perfis agendados do Rastreador de Conteúdos
 // (conteudo_perfis_<org>), mantendo virais e thumbnails frescos (os thumbs do
@@ -17,7 +18,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Não autorizado' }, { status: 401 })
   }
 
-  const { data: rows, error } = await supabaseAdmin
+  const { data: rows, error } = await dbRafaela
     .from('configuracoes').select('chave, valor, org_id').like('chave', 'conteudo_perfis_%')
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
@@ -51,7 +52,7 @@ export async function GET(request: NextRequest) {
       }
     }
     if (mudou) {
-      await supabaseAdmin.from('configuracoes').upsert(
+      await dbRafaela.from('configuracoes').upsert(
         { chave: row.chave, valor: JSON.stringify(perfis.slice(0, 60)), org_id: row.org_id, updated_at: new Date().toISOString() },
         { onConflict: 'chave' })
     }

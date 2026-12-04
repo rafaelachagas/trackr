@@ -1,10 +1,11 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase'
+import { dbRafaela } from '@/lib/org-db'
 
 export async function GET(req: Request) {
   try {
     // 1. Carregar Configuração de Acesso VTurb
-    const { data: config } = await supabaseAdmin
+    const { data: config } = await dbRafaela
       .from('configuracoes')
       .select('valor')
       .eq('chave', 'vturb_api_key')
@@ -40,7 +41,7 @@ export async function GET(req: Request) {
     }
 
     // 4. Atualizar Data de Ultima Sincronizacao
-    await supabaseAdmin.from('configuracoes').upsert(
+    await dbRafaela.from('configuracoes').upsert(
       { chave: 'vturb_ultima_sync', valor: new Date().toISOString(), updated_at: new Date().toISOString() }, 
       { onConflict: 'chave' }
     )

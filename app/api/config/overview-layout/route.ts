@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 import { chaveLayout, LAYOUT_PADRAO, type MetricaId } from '@/lib/metricas-overview'
 
 export const dynamic = 'force-dynamic'
@@ -10,7 +10,8 @@ function device(req: NextRequest): 'desktop' | 'mobile' {
 
 // GET — layout salvo pro dispositivo, ou null (front usa o padrão).
 export async function GET(req: NextRequest) {
-  const { data } = await supabaseAdmin
+  const { db } = await bancoDoProjeto()
+  const { data } = await db
     .from('configuracoes')
     .select('valor')
     .eq('chave', chaveLayout(device(req)))
@@ -27,11 +28,12 @@ export async function GET(req: NextRequest) {
 
 // PUT — salva a ordem/seleção. body: { device, items: MetricaId[] }
 export async function PUT(req: NextRequest) {
+  const { db } = await bancoDoProjeto()
   const body = await req.json().catch(() => ({}))
   const dev = body.device === 'mobile' ? 'mobile' : 'desktop'
   const items: MetricaId[] = Array.isArray(body.items) ? body.items : LAYOUT_PADRAO
 
-  const { error } = await supabaseAdmin
+  const { error } = await db
     .from('configuracoes')
     .upsert({ chave: chaveLayout(dev), valor: JSON.stringify(items), updated_at: new Date().toISOString() }, { onConflict: 'chave' })
 
@@ -41,7 +43,8 @@ export async function PUT(req: NextRequest) {
 
 // DELETE — "Redefinir configurações": remove a customização, volta pro padrão.
 export async function DELETE(req: NextRequest) {
-  const { error } = await supabaseAdmin
+  const { db } = await bancoDoProjeto()
+  const { error } = await db
     .from('configuracoes')
     .delete()
     .eq('chave', chaveLayout(device(req)))

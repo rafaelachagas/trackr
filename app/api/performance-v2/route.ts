@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 import { calcularRoas, extrairCriativo } from '@/lib/utils'
 import { faseToken, chaveDoAnuncio, criarResolvedor } from '@/lib/meta-chave'
 import { subDays, format } from 'date-fns'
@@ -172,6 +172,7 @@ async function fetchAll<T>(build: (from: number, to: number) => any): Promise<T[
 
 export async function GET(request: Request) {
   try {
+    const { db } = await bancoDoProjeto()
     const { searchParams } = new URL(request.url)
     // ?so_aprovadas=1 → só status 'approved' (sem reclamada/reembolso/chargeback).
     // Usado pela saúde horária do WhatsApp; a tabela do framework segue com STATUS_RECEITA.
@@ -188,7 +189,7 @@ export async function GET(request: Request) {
     const d1 = ontem                                            // 1 dia fechado: ontem
 
     // ROAS mínimo + regras do framework + credenciais Meta (config compartilhada)
-    const { data: configs } = await supabaseAdmin
+    const { data: configs } = await db
       .from('configuracoes')
       .select('chave, valor')
       .in('chave', ['roas_minimo', 'framework_regras', 'meta_access_token', 'meta_ad_account_ids', 'meta_ad_account_id'])
@@ -229,7 +230,7 @@ export async function GET(request: Request) {
 
     const [gastos, vendas, ativosRes] = await Promise.all([
       fetchAll<GastoRow>((from, to) =>
-        supabaseAdmin
+        db
           .from('gastos')
           .select('criativo, campaign_name, ad_name, valor_gasto, data')
           .not('ad_id', 'is', null)
@@ -238,7 +239,7 @@ export async function GET(request: Request) {
           .range(from, to)
       ),
       fetchAll<VendaRow>((from, to) =>
-        supabaseAdmin
+        db
           .from('vendas')
           .select('criativo, sck, fase, campanha, valor, valor_liquido, data, tipo')
           .in('status', statusReceita)

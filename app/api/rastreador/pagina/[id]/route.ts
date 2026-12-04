@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 
 export const dynamic = 'force-dynamic'
 
@@ -61,7 +61,8 @@ const SELECIONAR_JS = `
 // pra abrir renderizado numa nova aba (snapshot do dia da captura).
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const { data, error } = await supabaseAdmin
+  const { db } = await bancoDoProjeto()
+  const { data, error } = await db
     .from('rastreador_paginas_hist').select('html, titulo').eq('id', id).maybeSingle()
   if (error || !data?.html) {
     return new NextResponse('Snapshot não encontrado (ou capturado antes desta funcionalidade).', {

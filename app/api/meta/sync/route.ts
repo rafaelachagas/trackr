@@ -4,6 +4,7 @@ import { extrairCriativo } from '@/lib/utils'
 import { resolverFatoresGasto } from '@/lib/meta-fatores'
 import { MetaAdInsight } from '@/types'
 import { subDays, format } from 'date-fns'
+import { dbRafaela } from '@/lib/org-db'
 
 const META_API_VERSION = 'v25.0'
 const META_API_BASE = `https://graph.facebook.com/${META_API_VERSION}`
@@ -23,7 +24,7 @@ export async function POST(request: NextRequest) {
 async function sincronizarMeta(request: NextRequest) {
   try {
     // Buscar configurações
-    const { data: configs } = await supabaseAdmin
+    const { data: configs } = await dbRafaela
       .from('configuracoes')
       .select('chave, valor')
       .in('chave', ['meta_access_token', 'meta_ad_account_ids', 'meta_ad_account_id', 'usd_brl_rate', 'meta_imposto_pct'])
@@ -163,7 +164,7 @@ async function sincronizarMeta(request: NextRequest) {
       // Agora sim (Meta respondeu OK): apaga os gastos Meta do período e reinsere.
       // Se a busca acima tivesse falhado, já teríamos retornado ANTES daqui, sem
       // apagar nada — some o risco de "apagou e não repôs".
-      await supabaseAdmin
+      await dbRafaela
         .from('gastos')
         .delete()
         .gte('data', dataInicio)
@@ -192,7 +193,7 @@ async function sincronizarMeta(request: NextRequest) {
     // Mapa { 'yyyy-MM-dd': valor } em meta_imposto_diario — recalcula só os
     // dias da janela sincronizada e preserva o histórico fora dela.
     {
-      const { data: cfgImp } = await supabaseAdmin
+      const { data: cfgImp } = await dbRafaela
         .from('configuracoes')
         .select('valor')
         .eq('chave', 'meta_imposto_diario')
@@ -208,14 +209,14 @@ async function sincronizarMeta(request: NextRequest) {
         else delete mapaImposto[dia]
       }
 
-      await supabaseAdmin.from('configuracoes').upsert(
+      await dbRafaela.from('configuracoes').upsert(
         { chave: 'meta_imposto_diario', valor: JSON.stringify(mapaImposto), org_id: orgId, updated_at: new Date().toISOString() },
         { onConflict: 'chave' }
       )
     }
 
     // Atualizar última sync
-    await supabaseAdmin
+    await dbRafaela
       .from('configuracoes')
       .update({ valor: new Date().toISOString() })
       .eq('chave', 'meta_ultima_sync')
@@ -242,14 +243,14 @@ async function sincronizarMeta(request: NextRequest) {
 // Upsert com a blindagem de colunas opcionais: se checkouts/lp_views ainda não
 // existem (SQL não rodado), repõe sem elas pra não deixar o período apagado.
 async function gravarGastos(registros: ReturnType<typeof buildRegistro>[], onConflict: string) {
-  let { error } = await supabaseAdmin.from('gastos').upsert(registros, { onConflict })
+  let { error } = await dbRafaela.from('gastos').upsert(registros, { onConflict })
   if (error && /checkouts/i.test(error.message)) {
     const semCk = registros.map(({ checkouts, ...r }) => r)
-    ;({ error } = await supabaseAdmin.from('gastos').upsert(semCk, { onConflict }))
+    ;({ error } = await dbRafaela.from('gastos').upsert(semCk, { onConflict }))
   }
   if (error && /lp_views/i.test(error.message)) {
     const semLp = registros.map(({ lp_views, checkouts, ...r }) => r)
-    ;({ error } = await supabaseAdmin.from('gastos').upsert(semLp, { onConflict }))
+    ;({ error } = await dbRafaela.from('gastos').upsert(semLp, { onConflict }))
   }
   return error
 }

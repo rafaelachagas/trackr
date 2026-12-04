@@ -19,6 +19,7 @@ import {
 import { ligarNoGrupo, desligarNoGrupo, grupoLigado, enviarTexto } from '@/lib/whatsapp-grupos'
 import { tratarSubirAnuncio } from '@/lib/whatsapp-subir-anuncio'
 import { tratarComandoWhatsApp } from '@/lib/censura-revisor'
+import { dbRafaela } from '@/lib/org-db'
 
 // Funções de grupo ligadas por comando (fora do /relatorio configurável).
 const COMANDOS_GRUPO = [CMD_START, CMD_STOP, CMD_RESUMO_START, CMD_RESUMO_STOP, CMD_RESUMO_AGORA]
@@ -66,7 +67,7 @@ const META_API = 'https://graph.facebook.com/v25.0'
 
 type MetaCfg = { token: string; ids: string[] }
 async function carregarMetaCfg(): Promise<MetaCfg | null> {
-  const { data: cfg } = await supabaseAdmin
+  const { data: cfg } = await dbRafaela
     .from('configuracoes').select('chave, valor')
     .in('chave', ['meta_access_token', 'meta_ad_account_ids', 'meta_ad_account_id'])
   const m = Object.fromEntries((cfg ?? []).map((c) => [c.chave, c.valor]))
@@ -135,7 +136,7 @@ function makeLoader() {
       if (!link) {
         if (!dbLinks) {
           dbLinks = new Map<string, string>()
-          const { data } = await supabaseAdmin.from('criativos').select('nome, link_anuncio')
+          const { data } = await dbRafaela.from('criativos').select('nome, link_anuncio')
           for (const r of data ?? []) {
             const l = (r as any).link_anuncio, nome = (r as any).nome
             if (!l || !nome) continue
@@ -272,7 +273,7 @@ async function renderBloco(key: string, L: Loader, campos: string[]): Promise<st
     const lines = [`*🎯 Projeção do dia:*`,
       `Faturamento agora: *${fmt(fatAgora)}*`,
       `Projeção no ritmo atual: *${fmt(projecao)}*`]
-    const { data: cfgMeta } = await supabaseAdmin.from('configuracoes').select('valor').eq('chave', 'meta_faturamento_diario').maybeSingle()
+    const { data: cfgMeta } = await dbRafaela.from('configuracoes').select('valor').eq('chave', 'meta_faturamento_diario').maybeSingle()
     const meta = Number(cfgMeta?.valor ?? 0)
     if (meta > 0) lines.push(`Meta: *${fmt(meta)}* (${((fatAgora / meta) * 100).toFixed(0)}% batido)`)
     return lines.join('\n')
@@ -308,7 +309,7 @@ async function renderBloco(key: string, L: Loader, campos: string[]): Promise<st
   }
   if (key === 'novos') {
     const { desde, ate } = spRangeISO(L.hoje, L.hoje)
-    const { data } = await supabaseAdmin
+    const { data } = await dbRafaela
       .from('criativos').select('nome, fase, created_at')
       .gte('created_at', desde).lte('created_at', ate).order('created_at', { ascending: false })
     if (!data?.length) return '*🆕 Criativos novos (hoje):* nenhum'
@@ -370,7 +371,7 @@ export async function POST(request: NextRequest) {
     if (!isGroup && !isDM) return NextResponse.json({ ignored: 'not-supported' })
 
     // Config do banco (editável pela aba /whatsapp)
-    const { data: cfgRow } = await supabaseAdmin
+    const { data: cfgRow } = await dbRafaela
       .from('configuracoes').select('valor').eq('chave', CONFIG_KEY).maybeSingle()
     const config = parseWppConfig(cfgRow?.valor)
 

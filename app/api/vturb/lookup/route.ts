@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 
 export async function GET(request: NextRequest) {
   const sck = request.nextUrl.searchParams.get('sck')
@@ -22,7 +23,8 @@ export async function GET(request: NextRequest) {
   }
 
   // Consultar VTurb
-  const { data: config } = await supabaseAdmin
+  const { db } = await bancoDoProjeto()
+  const { data: config } = await db
     .from('configuracoes')
     .select('valor')
     .eq('chave', 'vturb_api_key')
@@ -59,7 +61,7 @@ export async function GET(request: NextRequest) {
       )
 
       // Atualizar venda se existir
-      await supabaseAdmin
+      await db
         .from('vendas')
         .update({ vsl: vslNome })
         .eq('sck', sck)

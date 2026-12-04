@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase'
 import { extrairCriativo, normalizarPagamento } from '@/lib/utils'
 import { classificarTipo } from '@/lib/classificar'
+import { dbRafaela } from '@/lib/org-db'
 
 export const maxDuration = 60
 
@@ -50,7 +51,7 @@ async function getAccessToken(basicToken: string): Promise<string> {
 async function vincularUpsell(upsellId: string, buyerEmail: string, orderDate: number) {
   try {
     const janela24h = new Date(orderDate - 24 * 60 * 60 * 1000).toISOString()
-    const { data: vendaFront } = await supabaseAdmin
+    const { data: vendaFront } = await dbRafaela
       .from('vendas')
       .select('id, criativo, vsl')
       .eq('buyer_email', buyerEmail)
@@ -61,7 +62,7 @@ async function vincularUpsell(upsellId: string, buyerEmail: string, orderDate: n
       .single()
 
     if (vendaFront) {
-      await supabaseAdmin
+      await dbRafaela
         .from('vendas')
         .update({
           venda_front_id: vendaFront.id,
@@ -75,7 +76,7 @@ async function vincularUpsell(upsellId: string, buyerEmail: string, orderDate: n
 
 export async function POST() {
   try {
-    const { data: configs } = await supabaseAdmin
+    const { data: configs } = await dbRafaela
       .from('configuracoes')
       .select('chave, valor')
       .in('chave', ['hotmart_basic'])
@@ -102,7 +103,7 @@ export async function POST() {
       return NextResponse.json({ error: 'Organização não encontrada' }, { status: 500 })
     }
 
-    const { data: mapeamentos } = await supabaseAdmin
+    const { data: mapeamentos } = await dbRafaela
       .from('produtos_mapeamento')
       .select('*')
       .eq('ativo', true)
@@ -189,7 +190,7 @@ export async function POST() {
       }
 
       if (batch.length > 0) {
-        const { error } = await supabaseAdmin
+        const { error } = await dbRafaela
           .from('vendas')
           .upsert(batch, { onConflict: 'transaction_id' })
 
@@ -209,7 +210,7 @@ export async function POST() {
       page++
     } while (pageToken && page < 20)
 
-    await supabaseAdmin
+    await dbRafaela
       .from('configuracoes')
       .upsert(
         { chave: 'hotmart_ultima_sync', valor: new Date().toISOString() },

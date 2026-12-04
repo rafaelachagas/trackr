@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { randomBytes } from 'crypto'
-import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 import { createSupabaseServer } from '@/lib/supabase-server'
 
 // Token do conector MCP (Claude). A URL do conector é /api/mcp/<token> — quem
@@ -18,18 +18,18 @@ async function logado() {
 
 export async function GET() {
   if (!(await logado())) return NextResponse.json({ error: 'Não autenticado' }, { status: 401 })
-  const { data } = await supabaseAdmin.from('configuracoes').select('valor').eq('chave', CHAVE).maybeSingle()
+  const { db } = await bancoDoProjeto()
+  const { data } = await db.from('configuracoes').select('valor').eq('chave', CHAVE).maybeSingle()
   return NextResponse.json({ token: data?.valor ?? null })
 }
 
 export async function POST() {
   if (!(await logado())) return NextResponse.json({ error: 'Não autenticado' }, { status: 401 })
-  // configuracoes.org_id é NOT NULL — sem ele o upsert falha calado.
-  const { data: org } = await supabaseAdmin
-    .from('organizations').select('id').order('created_at', { ascending: true }).limit(1).single()
+  // configuracoes.org_id é NOT NULL — o db do projeto ativo já preenche.
+  const { db } = await bancoDoProjeto()
   const token = randomBytes(24).toString('hex')
-  const { error } = await supabaseAdmin.from('configuracoes').upsert(
-    { chave: CHAVE, valor: token, org_id: org?.id, updated_at: new Date().toISOString() },
+  const { error } = await db.from('configuracoes').upsert(
+    { chave: CHAVE, valor: token, updated_at: new Date().toISOString() },
     { onConflict: 'chave' }
   )
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })

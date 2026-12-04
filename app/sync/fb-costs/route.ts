@@ -1,10 +1,11 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase'
+import { dbRafaela } from '@/lib/org-db'
 
 export async function GET(req: Request) {
   try {
     // 1. Carregar Configurações de Acesso ao Meta Ads do BD
-    const { data: configs } = await supabaseAdmin
+    const { data: configs } = await dbRafaela
       .from('configuracoes')
       .select('*')
       .in('chave', ['meta_access_token', 'meta_ad_account_id'])
@@ -51,11 +52,11 @@ export async function GET(req: Request) {
 
     // 4. Inserir no Supabase (usando upsert baseado na UNIQUE constraint (data, ad_id))
     for (const item of mockDataToInsert) {
-      await supabaseAdmin.from('gastos').upsert(item, { onConflict: 'data,ad_id' })
+      await dbRafaela.from('gastos').upsert(item, { onConflict: 'data,ad_id' })
     }
 
     // 5. Atualizar Data de Ultima Sincronizacao
-    await supabaseAdmin.from('configuracoes').upsert(
+    await dbRafaela.from('configuracoes').upsert(
       { chave: 'meta_ultima_sync', valor: new Date().toISOString(), updated_at: new Date().toISOString() }, 
       { onConflict: 'chave' }
     )

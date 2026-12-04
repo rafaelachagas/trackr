@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase'
 import { extrairCriativo, extrairFase, extrairCampanha, normalizarPagamento } from '@/lib/utils'
+import { dbRafaela } from '@/lib/org-db'
 
 const STATUS_MAP: Record<string, string> = {
   PURCHASE_COMPLETE: 'approved',
@@ -22,7 +23,7 @@ export async function POST(request: NextRequest) {
     const apiKey =
       request.headers.get('x-api-key') ?? request.nextUrl.searchParams.get('key')
 
-    const { data: configKey } = await supabaseAdmin
+    const { data: configKey } = await dbRafaela
       .from('configuracoes')
       .select('valor')
       .eq('chave', 'make_api_key')
@@ -69,7 +70,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Tipo: front ou upsell via mapeamento de produtos
-    const { data: mapeamentos } = await supabaseAdmin
+    const { data: mapeamentos } = await dbRafaela
       .from('produtos_mapeamento')
       .select('*')
       .eq('ativo', true)
@@ -131,7 +132,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Se a coluna metodo_pagamento ainda não existir, regrava sem ela.
-    let { data: vendaSalva, error: erroInsert } = await supabaseAdmin
+    let { data: vendaSalva, error: erroInsert } = await dbRafaela
       .from('vendas')
       .upsert(novaVenda, { onConflict: 'transaction_id' })
       .select()
@@ -139,7 +140,7 @@ export async function POST(request: NextRequest) {
 
     if (erroInsert && /metodo_pagamento/i.test(erroInsert.message ?? '')) {
       const { metodo_pagamento, ...semMetodo } = novaVenda
-      ;({ data: vendaSalva, error: erroInsert } = await supabaseAdmin
+      ;({ data: vendaSalva, error: erroInsert } = await dbRafaela
         .from('vendas')
         .upsert(semMetodo, { onConflict: 'transaction_id' })
         .select()
@@ -172,7 +173,7 @@ async function vincularUpsell(upsellId: string, buyerEmail: string, orderDate: n
   try {
     const janela24h = new Date(orderDate - 24 * 60 * 60 * 1000).toISOString()
 
-    const { data: vendaFront } = await supabaseAdmin
+    const { data: vendaFront } = await dbRafaela
       .from('vendas')
       .select('id, criativo, vsl')
       .eq('buyer_email', buyerEmail)
@@ -183,7 +184,7 @@ async function vincularUpsell(upsellId: string, buyerEmail: string, orderDate: n
       .single()
 
     if (vendaFront) {
-      await supabaseAdmin
+      await dbRafaela
         .from('vendas')
         .update({
           venda_front_id: vendaFront.id,

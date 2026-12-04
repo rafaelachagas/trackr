@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 import { subDays, format } from 'date-fns'
 import { toZonedTime } from 'date-fns-tz'
 import { criarResolvedor, casaChave } from '@/lib/meta-chave'
@@ -20,6 +20,7 @@ const STATUS_RECEITA = ['approved', 'reclamada', 'refunded', 'chargeback']
  */
 export async function GET(req: NextRequest) {
   try {
+    const { db } = await bancoDoProjeto()
     const chave = req.nextUrl.searchParams.get('chave') || ''
     const [codigo] = chave.split('|')
     if (!codigo) return NextResponse.json({ error: 'chave inválida' }, { status: 400 })
@@ -33,7 +34,7 @@ export async function GET(req: NextRequest) {
     type V = { sck: string | null; valor: number; valor_liquido: number | null; data: string; produto: string | null; tipo: string | null; buyer_email: string | null; transaction_id: string; atribuicao_manual: boolean | null; status: string }
     const todas: V[] = []
     for (let off = 0; ; off += 1000) {
-      const { data, error } = await supabaseAdmin
+      const { data, error } = await db
         .from('vendas')
         .select('sck, valor, valor_liquido, data, produto, tipo, buyer_email, transaction_id, atribuicao_manual, status')
         .in('status', STATUS_RECEITA)
@@ -51,7 +52,7 @@ export async function GET(req: NextRequest) {
 
     // Gastos do criativo na mesma janela da tabela: é com eles que se decide em
     // qual campanha cada venda cai (lib/meta-chave → criarResolvedor).
-    const { data: gastos, error: erroGastos } = await supabaseAdmin
+    const { data: gastos, error: erroGastos } = await db
       .from('gastos')
       .select('criativo, campaign_name, ad_name')
       .not('ad_id', 'is', null)

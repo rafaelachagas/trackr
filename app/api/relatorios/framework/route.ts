@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 import { getPeriodoDatas, calcularRoas, calcularAcao } from '@/lib/utils'
 import { FrameworkCriativo } from '@/types'
 
 export async function GET(request: NextRequest) {
+  const { db } = await bancoDoProjeto()
   const criatvoFiltro = request.nextUrl.searchParams.get('criativo')
 
   const periodos = {
@@ -17,40 +18,40 @@ export async function GET(request: NextRequest) {
 
   // Buscar dados dos 3 períodos em paralelo
   const [vendas7d, gastos7d, vendas3d, gastos3d, vendas1d, gastos1d] = await Promise.all([
-    supabaseAdmin
+    db
       .from('vendas')
       .select('criativo, valor')
       .eq('status', 'approved')
       .gte('data', periodos['7d'].inicio)
       .lte('data', fimComum)
       .not('criativo', 'is', null),
-    supabaseAdmin
+    db
       .from('gastos')
       .select('criativo, valor_gasto')
       .gte('data', periodos['7d'].inicio.split('T')[0])
       .lte('data', fimComum.split('T')[0])
       .not('criativo', 'is', null),
-    supabaseAdmin
+    db
       .from('vendas')
       .select('criativo, valor')
       .eq('status', 'approved')
       .gte('data', periodos['3d'].inicio)
       .lte('data', fimComum)
       .not('criativo', 'is', null),
-    supabaseAdmin
+    db
       .from('gastos')
       .select('criativo, valor_gasto')
       .gte('data', periodos['3d'].inicio.split('T')[0])
       .lte('data', fimComum.split('T')[0])
       .not('criativo', 'is', null),
-    supabaseAdmin
+    db
       .from('vendas')
       .select('criativo, valor')
       .eq('status', 'approved')
       .gte('data', periodos['1d'].inicio)
       .lte('data', fimComum)
       .not('criativo', 'is', null),
-    supabaseAdmin
+    db
       .from('gastos')
       .select('criativo, valor_gasto')
       .gte('data', periodos['1d'].inicio.split('T')[0])

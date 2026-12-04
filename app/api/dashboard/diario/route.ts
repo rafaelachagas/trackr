@@ -1,17 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 import { getPeriodoDatas, calcularRoas } from '@/lib/utils'
 import { PeriodoDashboard, RoasDiario } from '@/types'
 import { eachDayOfInterval, format, parseISO } from 'date-fns'
 
 export async function GET(request: NextRequest) {
+  const { db } = await bancoDoProjeto()
   const searchParams = request.nextUrl.searchParams
   const periodo = (searchParams.get('periodo') ?? '30d') as PeriodoDashboard
   const criativo = searchParams.get('criativo')
 
   const { inicio, fim } = getPeriodoDatas(periodo)
 
-  let queryVendas = supabaseAdmin
+  let queryVendas = db
     .from('vendas')
     .select('data, valor')
     .eq('status', 'approved')
@@ -20,7 +21,7 @@ export async function GET(request: NextRequest) {
 
   if (criativo) queryVendas = queryVendas.eq('criativo', criativo)
 
-  let queryGastos = supabaseAdmin
+  let queryGastos = db
     .from('gastos')
     .select('data, valor_gasto')
     .gte('data', inicio.split('T')[0])

@@ -10,31 +10,39 @@ export interface OrgMembership {
   role: 'admin' | 'member'
 }
 
+// Cookie lido pelo servidor (lib/org-ativa.ts) pra saber o projeto ativo.
+// O servidor revalida — o cookie sozinho não dá acesso a nada.
+function gravarCookieOrg(orgId: string) {
+  document.cookie = `org_ativa=${orgId}; path=/; max-age=31536000; samesite=lax`
+}
+
 export function useAuth() {
   const [user, setUser] = useState<User | null>(null)
   const [orgs, setOrgs] = useState<OrgMembership[]>([])
   const [activeOrg, setActiveOrgState] = useState<OrgMembership | null>(null)
   const [loading, setLoading] = useState(true)
+  const [superAdmin, setSuperAdmin] = useState(false)
 
   useEffect(() => {
     const supabase = createSupabaseBrowser()
 
-    async function loadOrgs(userId: string) {
-      const { data } = await supabase
-        .from('organization_members')
-        .select('org_id, role, organizations(id, name)')
-        .eq('user_id', userId)
-
-      const memberships: OrgMembership[] = (data ?? []).map((m: any) => ({
-        org_id: m.org_id,
-        org_name: m.organizations?.name ?? '',
-        role: m.role,
-      }))
-
-      setOrgs(memberships)
-      const saved = localStorage.getItem('activeOrgId')
-      const found = memberships.find(m => m.org_id === saved) ?? memberships[0] ?? null
-      setActiveOrgState(found)
+    // Lista vem do servidor (/api/org/minhas): não depende de RLS no
+    // navegador e usa a MESMA regra que o servidor usa pra filtrar os dados.
+    async function loadOrgs(_userId: string) {
+      try {
+        const r = await fetch('/api/org/minhas', { cache: 'no-store' })
+        if (!r.ok) return
+        const j = await r.json()
+        const memberships: OrgMembership[] = j.orgs ?? []
+        setOrgs(memberships)
+        setSuperAdmin(!!j.superAdmin)
+        const found = memberships.find(m => m.org_id === j.ativa) ?? memberships[0] ?? null
+        setActiveOrgState(found)
+        if (found) {
+          gravarCookieOrg(found.org_id)
+          try { localStorage.setItem('activeOrgId', found.org_id) } catch {}
+        }
+      } catch {}
     }
 
     // Carrega imediatamente com getUser (não depende de evento)
@@ -64,8 +72,12 @@ export function useAuth() {
   }, [])
 
   function setActiveOrg(org: OrgMembership) {
+    if (org.org_id === activeOrg?.org_id) return
     setActiveOrgState(org)
-    localStorage.setItem('activeOrgId', org.org_id)
+    try { localStorage.setItem('activeOrgId', org.org_id) } catch {}
+    gravarCookieOrg(org.org_id)
+    // Tudo na tela é do projeto anterior: recarrega pra buscar do novo.
+    window.location.reload()
   }
 
   async function signOut() {
@@ -73,5 +85,5 @@ export function useAuth() {
     window.location.replace('/login')
   }
 
-  return { user, orgs, activeOrg, setActiveOrg, loading, signOut }
+  return { user, orgs, activeOrg, setActiveOrg, loading, signOut, superAdmin }
 }

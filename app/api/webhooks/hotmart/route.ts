@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { buscarSckUnico } from '@/lib/reconciliar-sck'
 import { extrairCriativo, extrairFase, extrairCampanha, normalizarPagamento } from '@/lib/utils'
 import { HotmartWebhookPayload } from '@/types'
+import { dbRafaela } from '@/lib/org-db'
 
 // Hotmart às vezes dispara o webhook ANTES de terminar de indexar o tracking
 // da compra na própria API sales/history — uma busca em tempo real feita nos
@@ -26,7 +27,7 @@ export async function POST(request: NextRequest) {
   try {
     // 1. Validar hottok
     const hottokHeader = request.headers.get('x-hotmart-hottok')
-    const { data: configData } = await supabaseAdmin
+    const { data: configData } = await dbRafaela
       .from('configuracoes')
       .select('valor')
       .eq('chave', 'hotmart_hottok')
@@ -72,11 +73,11 @@ export async function POST(request: NextRequest) {
       }
       const { data: orgDebug } = await supabaseAdmin
         .from('organizations').select('id').order('created_at', { ascending: true }).limit(1).single()
-      const { data: prev } = await supabaseAdmin.from('configuracoes').select('valor').eq('chave', 'hotmart_webhook_debug').maybeSingle()
+      const { data: prev } = await dbRafaela.from('configuracoes').select('valor').eq('chave', 'hotmart_webhook_debug').maybeSingle()
       let arr: any[] = []
       try { arr = prev?.valor ? JSON.parse(prev.valor) : [] } catch {}
       arr.unshift(snap)
-      const { error: errDebug } = await supabaseAdmin.from('configuracoes').upsert(
+      const { error: errDebug } = await dbRafaela.from('configuracoes').upsert(
         { chave: 'hotmart_webhook_debug', valor: JSON.stringify(arr.slice(0, 12)), updated_at: new Date().toISOString(), org_id: orgDebug?.id },
         { onConflict: 'chave' }
       )
@@ -113,7 +114,7 @@ export async function POST(request: NextRequest) {
     }
 
     // 4. Verificar se é front ou upsell
-    const { data: mapeamentos } = await supabaseAdmin
+    const { data: mapeamentos } = await dbRafaela
       .from('produtos_mapeamento')
       .select('*')
       .eq('ativo', true)
@@ -147,7 +148,7 @@ export async function POST(request: NextRequest) {
     // Lê os dois — formato novo primeiro, antigo como fallback.
     let sck = (purchase as any).origin?.sck ?? purchase.tracking?.source_sck ?? purchase.sckPaymentLink ?? null
     if (!sck) {
-      const { data: existente } = await supabaseAdmin
+      const { data: existente } = await dbRafaela
         .from('vendas').select('sck').eq('transaction_id', purchase.transaction).maybeSingle()
       if (existente?.sck) sck = existente.sck
     }
@@ -233,7 +234,7 @@ export async function POST(request: NextRequest) {
     // 8. Upsert (atualiza se a transação já existe). Se a coluna
     // metodo_pagamento ainda não existir no banco (SQL não rodado), regrava SEM
     // ela — nunca deixa de salvar a venda por causa disso.
-    let { data: vendaSalva, error: erroInsert } = await supabaseAdmin
+    let { data: vendaSalva, error: erroInsert } = await dbRafaela
       .from('vendas')
       .upsert(novaVenda, { onConflict: 'transaction_id' })
       .select()
@@ -243,7 +244,7 @@ export async function POST(request: NextRequest) {
     // deixa de salvar a venda por causa de uma coluna nova.
     if (erroInsert && /metodo_pagamento|data_reembolso/i.test(erroInsert.message ?? '')) {
       const { metodo_pagamento, data_reembolso, ...semExtras } = novaVenda as any
-      ;({ data: vendaSalva, error: erroInsert } = await supabaseAdmin
+      ;({ data: vendaSalva, error: erroInsert } = await dbRafaela
         .from('vendas')
         .upsert(semExtras, { onConflict: 'transaction_id' })
         .select()
@@ -281,7 +282,7 @@ async function vincularUpsell(upsellId: string, buyerEmail: string, orderDate: n
     // trabalho depois.
     const janela30d = new Date(orderDate - 30 * 24 * 60 * 60 * 1000).toISOString()
 
-    const { data: vendaFront } = await supabaseAdmin
+    const { data: vendaFront } = await dbRafaela
       .from('vendas')
       .select('id, criativo, vsl, sck, fase, campanha')
       .eq('buyer_email', buyerEmail)
@@ -293,7 +294,7 @@ async function vincularUpsell(upsellId: string, buyerEmail: string, orderDate: n
       .single()
 
     if (vendaFront) {
-      await supabaseAdmin
+      await dbRafaela
         .from('vendas')
         .update({
           venda_front_id: vendaFront.id,
@@ -325,7 +326,7 @@ async function buscarEVincularVsl(vendaId: string, sck: string) {
       .single()
 
     if (cacheConversao?.vsl_nome) {
-      await supabaseAdmin
+      await dbRafaela
         .from('vendas')
         .update({ vsl: cacheConversao.vsl_nome })
         .eq('id', vendaId)
@@ -333,7 +334,7 @@ async function buscarEVincularVsl(vendaId: string, sck: string) {
     }
 
     // Consultar VTurb API
-    const { data: config } = await supabaseAdmin
+    const { data: config } = await dbRafaela
       .from('configuracoes')
       .select('valor')
       .eq('chave', 'vturb_api_key')
@@ -343,7 +344,7 @@ async function buscarEVincularVsl(vendaId: string, sck: string) {
 
     const vslNome = await buscarVslPorSck(sck, config.valor)
     if (vslNome) {
-      await supabaseAdmin
+      await dbRafaela
         .from('vendas')
         .update({ vsl: vslNome })
         .eq('id', vendaId)

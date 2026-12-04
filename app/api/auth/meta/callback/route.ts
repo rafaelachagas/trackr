@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase'
+import { orgAtiva } from '@/lib/org-ativa'
+import { dbDaOrg } from '@/lib/org-db'
 
 function htmlResponse(script: string) {
   return new NextResponse(`<!DOCTYPE html><html><body><script>${script}</script></body></html>`, {
@@ -56,14 +58,13 @@ export async function GET(request: NextRequest) {
     const userName: string = userJson.name ?? ''
 
     // configuracoes.org_id é NOT NULL — sem ele o upsert falha CALADO (retorna
-    // error, não lança) e o token nunca persistia. Resolve a org (single-tenant).
-    const { data: org } = await supabaseAdmin
-      .from('organizations').select('id').order('created_at', { ascending: true }).limit(1).single()
-    const orgId = org?.id
+    // error, não lança) e o token nunca persistia. Multi-projeto: salva no
+    // PROJETO ATIVO do seletor (o navegador manda o cookie no redirect da Meta).
+    const orgId = await orgAtiva()
     const now = new Date().toISOString()
 
     // Salva token e nome do usuário (com org_id!). Checa o erro pra não mentir sucesso.
-    const { error: erroSalvar } = await supabaseAdmin.from('configuracoes').upsert(
+    const { error: erroSalvar } = await dbDaOrg(orgId!).from('configuracoes').upsert(
       [
         { chave: 'meta_access_token', valor: accessToken, org_id: orgId, updated_at: now },
         { chave: 'meta_user_name', valor: userName, org_id: orgId, updated_at: now },
@@ -79,7 +80,7 @@ export async function GET(request: NextRequest) {
     // Se só tem uma conta, salva automaticamente
     if (accounts.length === 1) {
       const accountId = accounts[0].id.replace('act_', '')
-      await supabaseAdmin.from('configuracoes').upsert(
+      await dbDaOrg(orgId!).from('configuracoes').upsert(
         { chave: 'meta_ad_account_id', valor: accountId, org_id: orgId, updated_at: now },
         { onConflict: 'chave' }
       )

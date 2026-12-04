@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 import { extrairCriativo, calcularRoas } from '@/lib/utils'
 import { faseToken, chaveDoAnuncio, criarResolvedor } from '@/lib/meta-chave'
 import { subDays, format } from 'date-fns'
@@ -102,7 +102,8 @@ async function fetchAll<T>(build: (from: number, to: number) => any): Promise<T[
 
 export async function GET(request: NextRequest) {
   try {
-    const { data: configs, error: configError } = await supabaseAdmin
+    const { db } = await bancoDoProjeto()
+    const { data: configs, error: configError } = await db
       .from('configuracoes')
       .select('chave, valor')
       .in('chave', ['meta_access_token', 'meta_ad_account_ids', 'meta_ad_account_id'])
@@ -144,7 +145,7 @@ export async function GET(request: NextRequest) {
     const ate = dataFim > ontem ? dataFim : ontem
 
     // Criativos registrados (link do anúncio + thumbnail opcional já salvo)
-    const { data: criativosDB } = await supabaseAdmin
+    const { data: criativosDB } = await db
       .from('criativos')
       .select('nome, fase, link_anuncio, thumbnail_url')
 
@@ -169,7 +170,7 @@ export async function GET(request: NextRequest) {
     // paginando internamente.
     const [gastos, vendas, ativos, insightsPorConta] = await Promise.all([
       fetchAll<GastoRow>((from, to) =>
-        supabaseAdmin
+        db
           .from('gastos')
           .select('criativo, campaign_name, ad_name, valor_gasto, data')
           .not('ad_id', 'is', null)
@@ -178,7 +179,7 @@ export async function GET(request: NextRequest) {
           .range(from, to)
       ),
       fetchAll<VendaRow>((from, to) =>
-        supabaseAdmin
+        db
           .from('vendas')
           .select('criativo, sck, valor, valor_liquido, data')
           .eq('status', 'approved')

@@ -1,24 +1,8 @@
 'use server'
 
-import { supabaseAdmin } from '@/lib/supabase'
-import { createSupabaseServer } from '@/lib/supabase-server'
+import { bancoDoProjeto } from '@/lib/org-ativa'
 import { revalidatePath } from 'next/cache'
 import { chamarLLM, llmDisponivel, modeloSelecionado } from '@/lib/llm'
-
-async function resolveOrgId(): Promise<string | null> {
-  try {
-    const supabase = await createSupabaseServer()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (user) {
-      const { data } = await supabaseAdmin
-        .from('organization_members').select('org_id').eq('user_id', user.id).limit(1).single()
-      if (data?.org_id) return data.org_id
-    }
-  } catch {}
-  const { data: org } = await supabaseAdmin
-    .from('organizations').select('id').order('created_at', { ascending: true }).limit(1).single()
-  return org?.id ?? null
-}
 
 export interface VSL {
   id: string
@@ -36,7 +20,8 @@ export interface CampanhaMeta { id: string; nome: string }
 
 export async function listarVSLs() {
   try {
-    const { data, error } = await supabaseAdmin
+    const { db } = await bancoDoProjeto()
+    const { data, error } = await db
       .from('vsls').select('*').order('created_at', { ascending: false })
     if (error) throw error
     const vsls = (data ?? []).map((v: any) => ({
@@ -59,7 +44,7 @@ export async function salvarVSL(input: {
   campanhas: string[]
 }) {
   try {
-    const org_id = await resolveOrgId()
+    const { db, orgId: org_id } = await bancoDoProjeto()
     if (!org_id) return { success: false, error: 'Organização não encontrada.' }
     if (!input.nome?.trim()) return { success: false, error: 'Dê um nome ao VSL.' }
     if (!input.vturb_player_id) return { success: false, error: 'Escolha o player da VTurb.' }
@@ -75,8 +60,8 @@ export async function salvarVSL(input: {
       ativo: true,
     }
     const { error } = input.id
-      ? await supabaseAdmin.from('vsls').update(row).eq('id', input.id)
-      : await supabaseAdmin.from('vsls').upsert(row, { onConflict: 'org_id,vturb_player_id' })
+      ? await db.from('vsls').update(row).eq('id', input.id)
+      : await db.from('vsls').upsert(row, { onConflict: 'org_id,vturb_player_id' })
     if (error) throw error
     revalidatePath('/data-sources/vturb')
     return { success: true }
@@ -87,7 +72,8 @@ export async function salvarVSL(input: {
 
 export async function removerVSL(id: string) {
   try {
-    const { error } = await supabaseAdmin.from('vsls').delete().eq('id', id)
+    const { db } = await bancoDoProjeto()
+    const { error } = await db.from('vsls').delete().eq('id', id)
     if (error) throw error
     revalidatePath('/data-sources/vturb')
     return { success: true }
@@ -100,9 +86,10 @@ export async function removerVSL(id: string) {
 // pra o usuário mapear no cadastro de VSL. Pagina pra não cortar em 1000.
 export async function listarCampanhasMeta() {
   try {
+    const { db } = await bancoDoProjeto()
     const mapa = new Map<string, string>()
     for (let off = 0; ; off += 1000) {
-      const { data, error } = await supabaseAdmin
+      const { data, error } = await db
         .from('gastos')
         .select('campaign_id, campaign_name')
         .not('campaign_id', 'is', null)
@@ -137,7 +124,8 @@ export async function gerarInsightSimuladorVsl(input: {
   roasReal: number | null; roasSim: number | null
   gasto: number | null
 }): Promise<{ success: boolean; texto?: string; error?: string; modelo?: string }> {
-  if (!(await llmDisponivel())) {
+  const { db } = await bancoDoProjeto()
+  if (!(await llmDisponivel(db))) {
     return { success: false, error: 'IA não configurada — escolha um modelo e cole a chave em Configurações → IA.' }
   }
   const fmtBRL = (n: number) => `R$ ${n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -155,7 +143,7 @@ ${input.gasto != null ? `- Gasto com anúncios no período (fixo): ${fmtBRL(inpu
 
 Escreva 2-3 frases curtas, em português do Brasil, direto ao ponto, para uma pessoa não-técnica (dona do infoproduto): traduza a diferença em impacto prático (quanto muda em vendas e faturamento), e se fizer sentido, um comentário breve sobre qual dessas 3 métricas parece o alavanque mais realista de mexer primeiro. Não repita os números brutos que já estão na tela — foque na interpretação. Sem markdown, sem listas, texto corrido.`
 
-  const r = await chamarLLM({ prompt, maxTokens: 400, temperatura: 0.6 })
+  const r = await chamarLLM({ prompt, maxTokens: 400, temperatura: 0.6, db })
   if (!r.ok) return { success: false, error: r.erro || 'Falha ao chamar a IA.' }
-  return { success: true, texto: r.texto, modelo: await modeloSelecionado() }
+  return { success: true, texto: r.texto, modelo: await modeloSelecionado(db) }
 }

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase'
+import { dbRafaela } from '@/lib/org-db'
 
 export const maxDuration = 30
 
@@ -24,7 +25,7 @@ async function handle(req: NextRequest) {
   const appSecret = process.env.META_APP_SECRET
   if (!appId || !appSecret) return NextResponse.json({ error: 'META_APP_ID/META_APP_SECRET ausentes' }, { status: 500 })
 
-  const { data: row } = await supabaseAdmin
+  const { data: row } = await dbRafaela
     .from('configuracoes').select('valor').eq('chave', 'meta_access_token').maybeSingle()
   const atual = row?.valor
   if (!atual) return NextResponse.json({ skipped: 'sem token salvo' })
@@ -47,7 +48,7 @@ async function handle(req: NextRequest) {
     const novo = res.access_token
     if (!novo) return NextResponse.json({ ok: false, error: 'resposta sem access_token' })
 
-    await supabaseAdmin.from('configuracoes').upsert(
+    await dbRafaela.from('configuracoes').upsert(
       { chave: 'meta_access_token', valor: novo, updated_at: new Date().toISOString() },
       { onConflict: 'chave' }
     )
