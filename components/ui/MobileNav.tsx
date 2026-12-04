@@ -8,7 +8,7 @@ import { LayoutGrid,
   ShoppingBag, ShoppingCart, PlusCircle, Film, Database, DollarSign,
   CreditCard, Menu as MenuIcon, X, Eye, EyeOff, Sun, Moon, Trophy, MessageCircle,
   Wrench, Binoculars, Search, Video, MonitorPlay, Brain, FolderSearch, Wand2, Bell,
-  Filter as FilterIcon, FileText, Clapperboard, ListTodo, Tags, AudioLines,
+  Filter as FilterIcon, FileText, Clapperboard, ListTodo, Tags, AudioLines, Building2, Check, ChevronDown,
 } from 'lucide-react'
 import { useDashboard } from '@/context/DashboardContext'
 import FacebookIcon from '@/components/ui/FacebookIcon'
@@ -54,7 +54,9 @@ export default function MobileNav() {
   const pathname = usePathname()
   const [open, setOpen] = useState(false)
   const { sincronizarTudo, isRefreshing, theme, setTheme, isPrivate, setIsPrivate } = useDashboard()
-  const { user, activeOrg, signOut } = useAuth()
+  const { user, orgs, activeOrg, setActiveOrg, signOut } = useAuth()
+  const [trocandoOrg, setTrocandoOrg] = useState<string | null>(null)
+  const [listaOrgs, setListaOrgs] = useState(false)
 
   // Trava o scroll do body enquanto o menu está aberto
   useEffect(() => {
@@ -132,6 +134,46 @@ export default function MobileNav() {
 
           {/* Itens */}
           <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
+            {/* Projeto (multi-projeto): troca igual ao seletor do topo no computador */}
+            {activeOrg && orgs.length > 1 && (
+              <div className="mb-3 rounded-xl" style={{ backgroundColor: 'var(--card)', border: '1px solid var(--border)' }}>
+                <button
+                  onClick={() => setListaOrgs((v) => !v)}
+                  className="w-full flex items-center gap-3 px-4 py-3 text-left"
+                >
+                  <Building2 className="w-5 h-5 flex-shrink-0 text-primary" />
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Projeto</span>
+                    <span className="block text-[15px] font-semibold text-foreground truncate">{activeOrg.org_name}</span>
+                  </span>
+                  <ChevronDown className={`w-4 h-4 text-muted-foreground transition-transform ${listaOrgs ? 'rotate-180' : ''}`} />
+                </button>
+                {listaOrgs && (
+                  <div className="px-2 pb-2 space-y-1 border-t" style={{ borderColor: 'var(--border)' }}>
+                    {orgs.map((org) => {
+                      const ativo = org.org_id === activeOrg.org_id
+                      return (
+                        <button
+                          key={org.org_id}
+                          disabled={!!trocandoOrg}
+                          onClick={() => {
+                            if (ativo) { setListaOrgs(false); return }
+                            setTrocandoOrg(org.org_id)
+                            setActiveOrg(org)
+                          }}
+                          className="w-full flex items-center gap-3 px-3 py-3 mt-1 rounded-lg text-sm font-semibold text-left disabled:opacity-60"
+                          style={ativo ? { backgroundColor: '#8FCBFF14', color: '#2E90FA' } : { color: '#c7ccce' }}
+                        >
+                          <span className="flex-1 truncate">{org.org_name}</span>
+                          {trocandoOrg === org.org_id ? <RefreshCw className="w-4 h-4 animate-spin" /> : ativo && <Check className="w-4 h-4" />}
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
             {navigation.map(({ href, label, icon: Icon }) => {
               const active = pathname === href || (href === '/overview' && pathname === '/')
               return (
