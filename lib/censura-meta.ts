@@ -17,7 +17,8 @@ import { normalizar } from '@/lib/censura'
 import { POLITICA_META } from '@/lib/censura-politica'
 import { TRANSCRITOR_URL, TRANSCRITOR_APIKEY } from '@/lib/transcritor'
 import { registrarExemplos, carregarExtra, riscosDaBiblioteca, Exemplo } from '@/lib/censura-inteligencia'
-import { bucket, lerJsonStorage, RAIZ_CENSURA, MetaProjeto } from '@/lib/censura-projetos'
+import { bucket, lerJsonStorage, RAIZ_CENSURA, MetaProjeto, donoCensura } from '@/lib/censura-projetos'
+import { ORG_RAFAELA } from '@/lib/org-constantes'
 
 const META = 'https://graph.facebook.com/v25.0'
 const AMOSTRA_APROVADOS_POR_CONTA = 25
@@ -125,6 +126,7 @@ async function transcricaoDoEditor(criativo: string): Promise<string | null> {
   const { data: pastas } = await bucket().list(RAIZ_CENSURA, { limit: 1000 })
   for (const p of pastas ?? []) {
     const meta = await lerJsonStorage<MetaProjeto>(`${RAIZ_CENSURA}/${p.name}/meta.json`)
+    if (donoCensura(meta) !== ORG_RAFAELA) continue
     const nome = (meta?.nome || '').toLowerCase()
     if (!new RegExp(`(^|[^a-z0-9])${cod.replace(/[^a-z0-9-]/g, '')}([^0-9]|$)`).test(nome)) continue
     const trab = await lerJsonStorage<{ tokens?: { word: string; removida?: boolean }[] }>(`${RAIZ_CENSURA}/${p.name}/projeto.json`)

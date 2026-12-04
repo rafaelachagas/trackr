@@ -6,7 +6,8 @@ import {
   CONFIG_KEY, DEFAULT_WPP_CONFIG, parseWppConfig, WppConfig,
   EVOLUTION_URL, EVOLUTION_INSTANCE, EVOLUTION_APIKEY,
 } from '@/lib/whatsapp'
-import { dbRafaela } from '@/lib/org-db'
+import { dbRafaela, ORG_RAFAELA } from '@/lib/org-db'
+import { orgAtiva } from '@/lib/org-ativa'
 
 export async function getWhatsappConfig(): Promise<WppConfig> {
   const { data } = await dbRafaela
@@ -18,6 +19,8 @@ export async function getWhatsappConfig(): Promise<WppConfig> {
 }
 
 export async function saveWhatsappConfig(config: WppConfig): Promise<{ success: boolean; error?: string }> {
+  // O bot é do projeto da Rafaela: só salva com ele selecionado.
+  if ((await orgAtiva()) !== ORG_RAFAELA) return { success: false, error: 'O bot do WhatsApp é do projeto da Rafaela.' }
   // Sanitiza minimamente
   const limpo: WppConfig = {
     commands: (config.commands ?? []).map((c) => ({

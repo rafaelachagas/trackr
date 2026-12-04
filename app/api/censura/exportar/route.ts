@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { RAIZ_CENSURA, MetaProjeto, idValido, bucket, lerJsonStorage } from '@/lib/censura-projetos'
+import { RAIZ_CENSURA, MetaProjeto, idValido, donoCensura, bucket, lerJsonStorage } from '@/lib/censura-projetos'
+import { orgAtiva } from '@/lib/org-ativa'
 import { BUCKET_CRIATIVOS } from '@/lib/criativos'
 import { Edicao, Segmento, ganhoVoz, dbParaGanho } from '@/lib/censura'
 import { AreaBorrao, ConfigBorrao, BORRAO_PADRAO, RAIZ_SONS, areaValida, janelasBorrao, janelasDaArea, ehMomento, tirarJanelas, intervalosValidos } from '@/lib/censura-borrao'
@@ -23,7 +24,7 @@ export async function POST(req: NextRequest) {
     const id = String(b.projId || '')
     if (!idValido(id)) return NextResponse.json({ error: 'projeto inválido' }, { status: 400 })
     const meta = await lerJsonStorage<MetaProjeto>(`${RAIZ_CENSURA}/${id}/meta.json`)
-    if (!meta) return NextResponse.json({ error: 'Projeto não encontrado.' }, { status: 404 })
+    if (!meta || donoCensura(meta) !== (await orgAtiva())) return NextResponse.json({ error: 'Projeto não encontrado.' }, { status: 404 })
 
     const segs: Segmento[] = (Array.isArray(b.segs) ? b.segs : [])
       .filter((s: Segmento) => Number.isFinite(s?.ini) && Number.isFinite(s?.fim) && s.fim > s.ini && s.ed)

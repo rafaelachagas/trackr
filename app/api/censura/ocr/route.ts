@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { RAIZ_CENSURA, MetaProjeto, idValido, lerJsonStorage } from '@/lib/censura-projetos'
+import { RAIZ_CENSURA, MetaProjeto, idValido, donoCensura, lerJsonStorage } from '@/lib/censura-projetos'
+import { orgAtiva } from '@/lib/org-ativa'
 import { BUCKET_CRIATIVOS } from '@/lib/criativos'
 import { TRANSCRITOR_URL, TRANSCRITOR_APIKEY } from '@/lib/transcritor'
 import type { LeituraVideo } from '@/lib/censura-ocr'
@@ -41,7 +42,7 @@ export async function POST(req: NextRequest) {
     const id = String(b.projId || '')
     if (!idValido(id)) return NextResponse.json({ error: 'projeto inválido' }, { status: 400 })
     const meta = await lerJsonStorage<MetaProjeto>(`${RAIZ_CENSURA}/${id}/meta.json`)
-    if (!meta) return NextResponse.json({ error: 'Projeto não encontrado.' }, { status: 404 })
+    if (!meta || donoCensura(meta) !== (await orgAtiva())) return NextResponse.json({ error: 'Projeto não encontrado.' }, { status: 404 })
     const r = await fetch(`${TRANSCRITOR_URL}/censor_ocr?key=${encodeURIComponent(TRANSCRITOR_APIKEY)}`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, cache: 'no-store',
       body: JSON.stringify({ bucket: BUCKET_CRIATIVOS, path: meta.video, out_path: arquivo(id) }),

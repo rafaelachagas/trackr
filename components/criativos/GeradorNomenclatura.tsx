@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { X, Copy, Check, ChevronDown, Loader2, Search } from 'lucide-react'
+import { orgAtivaNoNavegador } from '@/lib/org-navegador'
+import { ORG_RAFAELA } from '@/lib/org-constantes'
 import { LP_PADRAO, FASE_CFG, slug, parseBase, extrairAdCodes, gerarNomenclatura, type Fase, type Versao } from '@/lib/nomenclatura'
 
 /**
@@ -27,8 +29,10 @@ import { LP_PADRAO, FASE_CFG, slug, parseBase, extrairAdCodes, gerarNomenclatura
  *   flagsToken (performance-v2) ser estendido.
  */
 
-const LP_STORAGE_KEY = 'gerador-nomenclatura-lp'
-const HPID_STORAGE_KEY = 'gerador-nomenclatura-hpid'
+// Multi-projeto: LP/hpid lembrados POR projeto. A Rafaela mantém as chaves
+// antigas (e a LP padrão dela); os outros projetos começam vazios.
+const chaveLp = (org: string) => org === ORG_RAFAELA ? 'gerador-nomenclatura-lp' : `gerador-nomenclatura-lp:${org}`
+const chaveHpid = (org: string) => org === ORG_RAFAELA ? 'gerador-nomenclatura-hpid' : `gerador-nomenclatura-hpid:${org}`
 
 type ContaMeta = { id: string; name: string; currency?: string }
 
@@ -91,15 +95,21 @@ export default function GeradorNomenclatura({ onClose, inline }: { onClose?: () 
   const [contaMarker, setContaMarker] = useState('')   // vazio = conta principal
   const [adsCampanha, setAdsCampanha] = useState('')
   const [adsDirty, setAdsDirty] = useState(false)
-  const [lp, setLp] = useState<string>(() => {
-    if (typeof window === 'undefined') return LP_PADRAO
-    return localStorage.getItem(LP_STORAGE_KEY) || LP_PADRAO
-  })
+  const [org, setOrg] = useState<string | null>(null)
+  const [lp, setLp] = useState<string>('')
   // hpid: hash da campanha, entra SEMPRE no fim do link (depois do sck).
-  const [hpid, setHpid] = useState<string>(() => {
-    if (typeof window === 'undefined') return ''
-    return localStorage.getItem(HPID_STORAGE_KEY) || ''
-  })
+  const [hpid, setHpid] = useState<string>('')
+
+  useEffect(() => {
+    orgAtivaNoNavegador().then((o) => {
+      const id = o || ORG_RAFAELA
+      try {
+        setLp(localStorage.getItem(chaveLp(id)) || (id === ORG_RAFAELA ? LP_PADRAO : ''))
+        setHpid(localStorage.getItem(chaveHpid(id)) || '')
+      } catch { /* sem storage */ }
+      setOrg(id)
+    })
+  }, [])
 
   // Contas da Meta (dropdown sob demanda).
   const [contas, setContas] = useState<ContaMeta[] | null>(null)
@@ -128,16 +138,17 @@ export default function GeradorNomenclatura({ onClose, inline }: { onClose?: () 
   useEffect(() => { if (!adsDirty) setAdsCampanha(codigo) }, [codigo, adsDirty])
 
   useEffect(() => {
-    if (typeof window !== 'undefined' && lp.trim()) localStorage.setItem(LP_STORAGE_KEY, lp.trim())
-  }, [lp])
+    if (!org) return
+    if (lp.trim()) localStorage.setItem(chaveLp(org), lp.trim())
+  }, [lp, org])
 
   // O hpid muda a cada campanha nova, mas repete em todos os criativos dela —
   // lembrar poupa colar de novo a cada link. Vazio apaga o lembrado.
   useEffect(() => {
-    if (typeof window === 'undefined') return
-    if (hpid.trim()) localStorage.setItem(HPID_STORAGE_KEY, hpid.trim())
-    else localStorage.removeItem(HPID_STORAGE_KEY)
-  }, [hpid])
+    if (!org) return
+    if (hpid.trim()) localStorage.setItem(chaveHpid(org), hpid.trim())
+    else localStorage.removeItem(chaveHpid(org))
+  }, [hpid, org])
 
   async function abrirContas() {
     setContasOpen(o => !o)
@@ -322,11 +333,11 @@ ${n.link}`
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide">Link da página (LP)</label>
-              {lp.trim() !== LP_PADRAO && (
+              {org === ORG_RAFAELA && lp.trim() !== LP_PADRAO && (
                 <button type="button" onClick={() => setLp(LP_PADRAO)} className="text-[10px] font-semibold text-primary hover:underline">usar padrão</button>
               )}
             </div>
-            <input type="url" value={lp} onChange={e => setLp(e.target.value)} placeholder={LP_PADRAO} className={inputClass} />
+            <input type="url" value={lp} onChange={e => setLp(e.target.value)} placeholder={org === ORG_RAFAELA ? LP_PADRAO : 'https://sua-pagina.com/vsl'} className={inputClass} />
             <p className="text-[10px] text-muted-foreground mt-1">Cole a LP deste criativo — fica lembrada pra próxima. O <span className="font-mono">?sck=</span> é adicionado sozinho.</p>
           </div>
 

@@ -5,6 +5,8 @@ import { MessageCircle, Plus, Trash2, RefreshCw, Check, X, Pencil, Users, User }
 import { BLOCOS, CAMPOS_BLOCO, camposDe, WppConfig, WppCommand, WppGroup, WppNumber } from '@/lib/whatsapp'
 import { getWhatsappConfig, saveWhatsappConfig, listWhatsappGroups, GrupoWpp } from '@/app/actions/whatsapp'
 import ConexaoWhatsapp from '@/components/whatsapp/ConexaoWhatsapp'
+import { orgAtivaNoNavegador } from '@/lib/org-navegador'
+import { ORG_RAFAELA } from '@/lib/org-constantes'
 
 const LABEL_BLOCO: Record<string, string> = Object.fromEntries(BLOCOS.map((b) => [b.key, b.label]))
 let idSeed = 0
@@ -14,7 +16,29 @@ const cardStyle: React.CSSProperties = { backgroundColor: '#13181a', border: '1p
 const inputStyle: React.CSSProperties = { backgroundColor: '#1a2022', border: '1px solid rgba(255,255,255,0.08)', color: '#e2e8f0' }
 const rowStyle: React.CSSProperties = { border: '1px solid rgba(255,255,255,0.06)' }
 
+// Multi-projeto: o bot (instância "thetrack", comandos, grupos, números) responde
+// com os dados do projeto da Rafaela. Nos outros projetos a tela não mostra nada dela.
 export default function WhatsappPage() {
+  const [org, setOrg] = useState<string | null | undefined>(undefined)
+  useEffect(() => { orgAtivaNoNavegador().then((o) => setOrg(o ?? ORG_RAFAELA)) }, [])
+  if (org === undefined) return null
+  if (org !== ORG_RAFAELA) {
+    return (
+      <div className="max-w-3xl mx-auto p-6">
+        <h1 className="text-2xl font-black text-foreground flex items-center gap-2 mb-6">
+          <MessageCircle className="w-6 h-6 text-primary" /> WhatsApp — Bot de Relatórios
+        </h1>
+        <div className="rounded-2xl p-6" style={cardStyle}>
+          <p className="text-sm font-semibold text-foreground mb-1">O bot do WhatsApp ainda não está disponível neste projeto.</p>
+          <p className="text-xs text-muted-foreground">Hoje o bot (número conectado, comandos, grupos e quem recebe no privado) é só do projeto da Rafaela. Pra ver ou mexer nele, troque pro projeto dela no seletor lá em cima.</p>
+        </div>
+      </div>
+    )
+  }
+  return <WhatsappRafaela />
+}
+
+function WhatsappRafaela() {
   const [config, setConfig] = useState<WppConfig>({ commands: [], groups: [], numbers: [] })
   const [grupos, setGrupos] = useState<GrupoWpp[]>([])
   const [grupoErro, setGrupoErro] = useState<string | null>(null)

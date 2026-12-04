@@ -1,5 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { RAIZ_CENSURA, MetaProjeto, idValido, bucket, lerJsonStorage, gravarJsonStorage } from '@/lib/censura-projetos'
+import { RAIZ_CENSURA, MetaProjeto, idValido, bucket, lerJsonStorage, gravarJsonStorage, donoCensura } from '@/lib/censura-projetos'
+import { orgAtiva } from '@/lib/org-ativa'
+
+// Só o projeto (organização) dono enxerga/mexe no vídeo.
+async function metaDoProjeto(id: string): Promise<MetaProjeto | null> {
+  const meta = await metaDoProjeto(id)
+  if (!meta) return null
+  return donoCensura(meta) === (await orgAtiva()) ? meta : null
+}
 
 // GET    → projeto completo + URL assinada do vídeo
 // PUT    {trab, resumo} → salva (o front chama sozinho a cada mudança)
@@ -13,7 +21,7 @@ type Ctx = { params: Promise<{ id: string }> }
 export async function GET(_req: NextRequest, { params }: Ctx) {
   const { id } = await params
   if (!idValido(id)) return NextResponse.json({ error: 'id inválido' }, { status: 400 })
-  const meta = await lerJsonStorage<MetaProjeto>(`${RAIZ_CENSURA}/${id}/meta.json`)
+  const meta = await metaDoProjeto(id)
   if (!meta) return NextResponse.json({ error: 'Projeto não encontrado.' }, { status: 404 })
   const trab = await lerJsonStorage<unknown>(`${RAIZ_CENSURA}/${id}/projeto.json`)
   // 24h: uma sessão de edição longa não pode perder o vídeo no meio.
@@ -26,7 +34,7 @@ export async function PUT(req: NextRequest, { params }: Ctx) {
   try {
     const { id } = await params
     if (!idValido(id)) return NextResponse.json({ error: 'id inválido' }, { status: 400 })
-    const meta = await lerJsonStorage<MetaProjeto>(`${RAIZ_CENSURA}/${id}/meta.json`)
+    const meta = await metaDoProjeto(id)
     if (!meta) return NextResponse.json({ error: 'Projeto não encontrado.' }, { status: 404 })
     const { trab, resumo } = await req.json()
     if (!trab || !Array.isArray(trab.tokens)) return NextResponse.json({ error: 'projeto inválido' }, { status: 400 })
@@ -45,7 +53,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   try {
     const { id } = await params
     if (!idValido(id)) return NextResponse.json({ error: 'id inválido' }, { status: 400 })
-    const meta = await lerJsonStorage<MetaProjeto>(`${RAIZ_CENSURA}/${id}/meta.json`)
+    const meta = await metaDoProjeto(id)
     if (!meta) return NextResponse.json({ error: 'Projeto não encontrado.' }, { status: 404 })
     const { nome } = await req.json()
     const limpo = String(nome || '').replace(/\s+/g, ' ').trim().slice(0, 200)
@@ -62,6 +70,7 @@ export async function DELETE(_req: NextRequest, { params }: Ctx) {
   try {
     const { id } = await params
     if (!idValido(id)) return NextResponse.json({ error: 'id inválido' }, { status: 400 })
+    if (!(await metaDoProjeto(id))) return NextResponse.json({ error: 'Projeto não encontrado.' }, { status: 404 })
     const pasta = `${RAIZ_CENSURA}/${id}`
     const { data } = await bucket().list(pasta, { limit: 100 })
     const arquivos = (data || []).map((d) => `${pasta}/${d.name}`)

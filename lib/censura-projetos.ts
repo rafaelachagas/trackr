@@ -6,6 +6,7 @@
 
 import { supabaseAdmin } from './supabase'
 import { BUCKET_CRIATIVOS } from './criativos'
+import { ORG_RAFAELA } from './org-constantes'
 
 export const RAIZ_CENSURA = 'censura'
 
@@ -18,6 +19,8 @@ export interface MetaProjeto {
   atualizado: string
   palavras: number
   censuradas: number
+  /** Projeto (organização) dono. Sem o campo = criado antes do multi-projeto = Rafaela. */
+  org_id?: string
 }
 
 export const idValido = (id: string) => /^[\w-]{6,60}$/.test(id)
@@ -35,3 +38,6 @@ export async function gravarJsonStorage(caminho: string, valor: unknown) {
   const { error } = await bucket().upload(caminho, corpo, { upsert: true, contentType: 'application/json', cacheControl: '0' })
   if (error) throw new Error(error.message)
 }
+
+/** Projeto (organização) dono do vídeo. Antigos, sem org_id, são da Rafaela. */
+export const donoCensura = (meta: Pick<MetaProjeto, 'org_id'> | null | undefined) => meta?.org_id || ORG_RAFAELA
